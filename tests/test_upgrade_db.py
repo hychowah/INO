@@ -88,9 +88,6 @@ def test_upgrade_copies_learning_history_and_drops_runtime_leftovers(old_install
             ("user", "hi"),
             ("assistant", "hello"),
         ]
-        assert conn.execute("SELECT id, status FROM scheduled_review_reminders").fetchall() == [
-            (1, "pending")
-        ]
 
 
 def test_upgrade_refuses_to_overwrite(old_install, tmp_path):

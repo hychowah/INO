@@ -8,12 +8,7 @@ from fastapi.responses import StreamingResponse
 
 import db
 from api.schemas import ChatActionRequest, ChatRequest, ChatResponse, ConfirmRequest
-from services.chat_session import (
-    confirm_chat_action,
-    decline_chat_action,
-    handle_chat_action,
-    handle_chat_message,
-)
+from services import chat as chat_service
 
 logger = logging.getLogger("api")
 
@@ -50,7 +45,7 @@ async def chat(req: ChatRequest):
         raise HTTPException(status_code=400, detail="Message cannot be empty")
 
     try:
-        payload = await handle_chat_message(req.message.strip(), author="solo_user", source="api")
+        payload = await chat_service.handle_message(req.message, source="api")
         return payload
     except Exception as e:
         logger.exception("Chat endpoint error")
@@ -66,9 +61,7 @@ async def chat_stream(req: ChatRequest):
     async def event_stream():
         yield _sse_event("status", {"message": "Waiting for the learning agent..."})
         try:
-            payload = await handle_chat_message(
-                req.message.strip(), author="solo_user", source="api"
-            )
+            payload = await chat_service.handle_message(req.message, source="api")
             yield _sse_event("done", payload)
         except Exception as e:
             logger.exception("Chat stream endpoint error")
@@ -94,7 +87,7 @@ async def confirm_action(req: ConfirmRequest):
     """Confirm a pending action from /api/chat using the shared chat controller."""
 
     try:
-        payload = await confirm_chat_action(req.action_data, source="api")
+        payload = await chat_service.confirm(req.action_data, source="api")
         return payload
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -111,7 +104,7 @@ async def confirm_action(req: ConfirmRequest):
 async def decline_action(req: ConfirmRequest):
     """Decline a pending action from /api/chat using the shared chat controller."""
     try:
-        payload = await decline_chat_action(req.action_data, source="api")
+        payload = await chat_service.decline(req.action_data, source="api")
         return payload
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -128,7 +121,7 @@ async def decline_action(req: ConfirmRequest):
 async def run_chat_action(req: ChatActionRequest):
     """Run a structured chat UI action such as quiz navigation or skip."""
     try:
-        payload = await handle_chat_action(req.action, author="solo_user", source="api")
+        payload = await chat_service.handle_action(req.action, source="api")
         return payload
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e

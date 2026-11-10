@@ -58,3 +58,77 @@ def test_db(tmp_path, _db_template):
     shutil.copy2(_db_template, path)
     with patch.object(core, "DB_PATH", path):
         yield tmp_path
+
+
+# --- A scripted stand-in for the LLM -----------------------------------------
+
+import json  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+
+class _Reply(SimpleNamespace):
+    def model_dump(self, exclude_none=True):
+        calls = [
+            {"id": c.id, "type": "function", "function": vars(c.function)}
+            for c in self.tool_calls or []
+        ]
+        return {"role": "assistant", "content": self.content, "tool_calls": calls or None}
+
+
+def text_reply(content: str) -> _Reply:
+    return _Reply(content=content, tool_calls=None)
+
+
+def tool_reply(*calls: tuple[str, dict]) -> _Reply:
+    return _Reply(
+        content=None,
+        tool_calls=[
+            SimpleNamespace(
+                id=f"call_{i}",
+                function=SimpleNamespace(name=name, arguments=json.dumps(args)),
+            )
+            for i, (name, args) in enumerate(calls)
+        ],
+    )
+
+
+class ScriptedLLM:
+    """Returns queued replies in order and records every request."""
+
+    def __init__(self):
+        self.replies: list = []
+        self.requests: list[dict] = []
+
+    def queue(self, *replies) -> "ScriptedLLM":
+        self.replies.extend(replies)
+        return self
+
+    async def chat(self, messages, **kwargs):
+        self.requests.append({"messages": [dict(m) for m in messages], **kwargs})
+        if not self.replies:
+            raise AssertionError("The fake LLM ran out of scripted replies")
+        return self.replies.pop(0)
+
+
+@pytest.fixture
+def fake_llm(monkeypatch):
+    from services import llm
+
+    scripted = ScriptedLLM()
+    monkeypatch.setattr(llm, "chat", scripted.chat)
+    return scripted
+
+
+def generated_question(concept_id: int, **overrides) -> _Reply:
+    """A valid question-generator reply."""
+    data = {
+        "question": "Why?",
+        "formatted_question": "Why does it work?",
+        "difficulty": 40,
+        "question_type": "mechanism",
+        "target_facet": "core mechanism",
+        "reasoning": "first review",
+        "concept_ids": [concept_id],
+        **overrides,
+    }
+    return text_reply(json.dumps(data))

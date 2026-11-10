@@ -2,11 +2,9 @@
 
 import discord
 
-from bot.handler import _handle_user_message
-from bot.messages import send_review_question
-from services.formatting import truncate_for_discord
-from services.review_state import register_scheduler_review_delivery
-from services.views import ProposedActionsView
+from bot.messages import send_payload, send_text
+from bot.views import ProposalView
+from services import chat
 
 
 class DiscordNotifier:
@@ -19,23 +17,18 @@ class DiscordNotifier:
         return await self._bot.fetch_user(self._user_id)
 
     async def send_text(self, text: str) -> None:
-        await (await self._user()).send(truncate_for_discord(text))
+        await send_text((await self._user()).send, text)
 
-    async def send_review(self, concept_id: int, message: str) -> None:
+    async def send_review(self, active_quiz: dict) -> None:
         user = await self._user()
-        await send_review_question(
-            user.send,
-            message,
-            concept_id,
-            _handle_user_message,
-            on_sent=register_scheduler_review_delivery,
+        await send_payload(
+            user.send, chat.question_payload(active_quiz), heading="📚 **Review time**"
         )
 
-    async def send_proposals(self, proposal_id: int, actions: list[dict]) -> None:
-        lines = [
-            f"**{i}.** `{action.get('action', 'unknown')}` — {action.get('message', '')[:80]}"
-            for i, action in enumerate(actions, 1)
-        ]
-        text = "⏳ **Changes needing your approval:**\n\n" + "\n".join(lines)
-        view = ProposedActionsView(proposal_id, actions, source="taxonomy")
-        await (await self._user()).send(content=truncate_for_discord(text), view=view)
+    async def send_proposals(self, proposal_id: int, items: list[dict]) -> None:
+        lines = [f"**{i}.** {item['message']}" for i, item in enumerate(items, 1)]
+        text = "⏳ **Topic changes needing your approval:**\n" + "\n".join(lines)
+        view = ProposalView(
+            proposal_id, [{"_proposal_item_id": f"taxonomy-{i}"} for i in range(len(items))]
+        )
+        await send_text((await self._user()).send, text, view)

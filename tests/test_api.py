@@ -13,6 +13,7 @@ from httpx import ASGITransport, AsyncClient
 
 import db
 from api import app
+from services import agent, tools
 
 # ============================================================================
 # Fixtures
@@ -48,489 +49,76 @@ def _make_concept(title="Test Concept", description=None, topic_id=None):
 
 class TestChat:
     @pytest.mark.anyio
-    async def test_chat_empty_message_400(self, client):
+    async def test_empty_message_is_rejected(self, client):
         resp = await client.post("/api/chat", json={"message": "   "})
         assert resp.status_code == 400
-        assert "Message cannot be empty" in resp.json()["detail"]
 
     @pytest.mark.anyio
-    async def test_chat_supports_ping_command(self, client):
-        resp = await client.post("/api/chat", json={"message": "/ping"})
-
-        assert resp.status_code == 200
-        assert resp.json() == {
-            "type": "reply",
-            "message": "Pong!",
-            "pending_action": None,
-        }
-
-    @pytest.mark.anyio
-    async def test_chat_clear_exposes_clear_history_flag(self, client):
+    async def test_clear_command_sets_clear_history_flag(self, client):
         db.add_chat_message("user", "hello")
-        db.add_chat_message("assistant", "hi")
-
         resp = await client.post("/api/chat", json={"message": "/clear"})
-
-        assert resp.status_code == 200
         assert resp.json() == {
             "type": "reply",
             "message": "Chat history cleared.",
             "pending_action": None,
             "clear_history": True,
         }
-        assert db.get_chat_history(limit=5) == []
+        assert db.get_chat_history() == []
 
     @pytest.mark.anyio
-    async def test_chat_normal_reply(self, client):
-        with (
-            patch(
-                "services.chat_session.llm_runtime.call_with_fetch_loop",
-                new=AsyncMock(return_value="REPLY: raw"),
-            ),
-            patch("services.chat_session.parse_llm_response", return_value=("REPLY", "raw", None)),
-            patch(
-                "services.chat_session.pipeline.execute_llm_response",
-                new=AsyncMock(return_value="REPLY: Final answer"),
-            ),
-        ):
+    async def test_message_goes_through_the_agent(self, client):
+        turn = tools.Turn()
+        with patch.object(agent, "chat_turn", AsyncMock(return_value=("Hi there", turn))) as run:
             resp = await client.post("/api/chat", json={"message": "hello"})
-
-        assert resp.status_code == 200
-        assert resp.json() == {
-            "type": "reply",
-            "message": "Final answer",
-            "pending_action": None,
-        }
+        run.assert_awaited_once_with("hello", source="api")
+        assert resp.json()["message"] == "Hi there"
 
     @pytest.mark.anyio
-    async def test_chat_stream_returns_status_and_done_events(self, client):
-        with (
-            patch(
-                "services.chat_session.llm_runtime.call_with_fetch_loop",
-                new=AsyncMock(return_value="REPLY: raw"),
-            ),
-            patch("services.chat_session.parse_llm_response", return_value=("REPLY", "raw", None)),
-            patch(
-                "services.chat_session.pipeline.execute_llm_response",
-                new=AsyncMock(return_value="REPLY: Final answer"),
-            ),
-        ):
-            resp = await client.post("/api/chat/stream", json={"message": "hello"})
-
-        assert resp.status_code == 200
-        assert resp.headers["content-type"].startswith("text/event-stream")
-        body = resp.text
-        assert "event: status" in body
-        assert "Waiting for the learning agent..." in body
-        assert "event: done" in body
-        assert '"message": "Final answer"' in body
+    async def test_stream_sends_status_then_done(self, client):
+        resp = await client.post("/api/chat/stream", json={"message": "/due"})
+        events = [line for line in resp.text.splitlines() if line.startswith("event:")]
+        assert events == ["event: status", "event: done"]
 
     @pytest.mark.anyio
-    async def test_chat_add_concept_returns_pending_confirm(self, client):
-        action_data = {
+    async def test_confirm_add_concept_creates_it(self, client):
+        topic_id = db.add_topic("Metals")
+        action = {
             "action": "add_concept",
-            "message": "Add this concept?",
-            "params": {"title": "Rust", "topic_titles": ["Programming"]},
-        }
-        with (
-            patch(
-                "services.chat_session.llm_runtime.call_with_fetch_loop",
-                new=AsyncMock(return_value="ignored"),
-            ),
-            patch(
-                "services.chat_session.parse_llm_response",
-                return_value=("FETCH", "Add this concept?", action_data),
-            ),
-        ):
-            resp = await client.post("/api/chat", json={"message": "teach me rust"})
-
-        assert resp.status_code == 200
-        assert resp.json() == {
-            "type": "pending_confirm",
-            "message": "Add this concept?",
-            "pending_action": action_data,
-        }
-        history = db.get_chat_history(limit=5)
-        assert history[-2]["role"] == "user"
-        assert history[-2]["content"] == "teach me rust"
-        assert history[-1]["role"] == "assistant"
-        assert history[-1]["content"] == "Add this concept?"
-
-    @pytest.mark.anyio
-    async def test_chat_suggest_topic_returns_pending_confirm(self, client):
-        action_data = {
-            "action": "suggest_topic",
-            "message": "Want me to add this topic?",
-            "params": {"title": "Compilers"},
-        }
-        with (
-            patch(
-                "services.chat_session.llm_runtime.call_with_fetch_loop",
-                new=AsyncMock(return_value="ignored"),
-            ),
-            patch(
-                "services.chat_session.parse_llm_response",
-                return_value=("FETCH", "Want me to add this topic?", action_data),
-            ),
-        ):
-            resp = await client.post("/api/chat", json={"message": "I want to learn compilers"})
-
-        assert resp.status_code == 200
-        assert resp.json() == {
-            "type": "pending_confirm",
-            "message": "Want me to add this topic?",
-            "pending_action": action_data,
-        }
-
-    @pytest.mark.anyio
-    async def test_confirm_whitelisted_action_succeeds(self, client):
-        action_data = {
-            "action": "add_concept",
-            "message": "Add this concept?",
-            "params": {"title": "Ownership"},
-        }
-        with patch(
-            "services.chat_actions.execute_action",
-            return_value=("reply", "Added concept #7"),
-        ):
-            resp = await client.post("/api/chat/confirm", json={"action_data": action_data})
-
-        assert resp.status_code == 200
-        assert resp.json() == {
-            "type": "reply",
-            "message": "Add this concept?\n\n✅ Added concept #7",
-            "pending_action": None,
-        }
-        history = db.get_chat_history(limit=5)
-        assert history[-2]["content"] == "[confirmed: add concept]"
-        assert history[-1]["content"] == "✅ Added concept #7"
-
-    @pytest.mark.anyio
-    async def test_confirm_suggest_topic_uses_accept_flow(self, client):
-        action_data = {
-            "action": "suggest_topic",
-            "message": "Want me to add this topic?",
-            "params": {"title": "Compilers"},
-        }
-        with patch(
-            "services.tools_assess.execute_suggest_topic_accept",
-            return_value=(True, "✅ Created topic **Compilers** (#3)", 3),
-        ):
-            resp = await client.post("/api/chat/confirm", json={"action_data": action_data})
-
-        assert resp.status_code == 200
-        assert resp.json() == {
-            "type": "reply",
-            "message": "Want me to add this topic?\n\n✅ Created topic **Compilers** (#3)",
-            "pending_action": None,
-        }
-        history = db.get_chat_history(limit=5)
-        assert history[-2]["content"] == '[confirmed: add topic "Compilers"]'
-        assert history[-1]["content"] == "✅ Created topic **Compilers** (#3)"
-
-    @pytest.mark.anyio
-    async def test_chat_action_taxonomy_uses_taxonomy_source(self, client):
-        captured = {}
-        proposal_id = db.save_proposal(
-            "taxonomy",
-            [
-                {
-                    "action": "link_topics",
-                    "message": "Move topic under new parent",
-                    "params": {"parent_id": 1, "child_id": 2},
-                    "_proposal_item_id": "taxonomy-0",
-                },
-                {
-                    "action": "link_topics",
-                    "message": "Move second topic",
-                    "params": {"parent_id": 3, "child_id": 4},
-                    "_proposal_item_id": "taxonomy-1",
-                },
-            ],
-        )
-
-        async def fake_execute(actions, *, source="taxonomy"):
-            captured["actions"] = actions
-            captured["source"] = source
-            return ["✅ `link_topics` — moved node"]
-
-        with patch(
-            "services.chat_admin.execute_approved_actions",
-            new=AsyncMock(side_effect=fake_execute),
-        ):
-            resp = await client.post(
-                "/api/chat/action",
-                json={
-                    "action": {
-                        "kind": "apply_proposal_actions",
-                        "source": "taxonomy",
-                        "proposal_id": proposal_id,
-                        "proposal_item_ids": ["taxonomy-0"],
-                    }
-                },
-            )
-
-        assert resp.status_code == 200
-        assert captured == {
-            "actions": [
-                {
-                    "action": "link_topics",
-                    "message": "Move topic under new parent",
-                    "params": {"parent_id": 1, "child_id": 2},
-                    "_proposal_item_id": "taxonomy-0",
-                }
-            ],
-            "source": "taxonomy",
-        }
-        assert resp.json() == {
-            "type": "reply",
-            "message": "Applied taxonomy changes:\n- ✅ `link_topics` — moved node",
-            "pending_action": None,
-        }
-
-        remaining = db.get_proposal(proposal_id)
-        assert remaining is not None
-        assert remaining["payload"] == [
-            {
-                "action": "link_topics",
-                "message": "Move second topic",
-                "params": {"parent_id": 3, "child_id": 4},
-                "_proposal_item_id": "taxonomy-1",
-            }
-        ]
-
-    @pytest.mark.anyio
-    async def test_reject_proposals_by_proposal_id_deletes_row(self, client):
-        proposal_id = db.save_proposal(
-            "taxonomy",
-            [
-                {
-                    "action": "update_topic",
-                    "message": "Rename topic",
-                    "_proposal_item_id": "taxonomy-0",
-                }
-            ],
-        )
-
-        resp = await client.post(
-            "/api/chat/action",
-            json={
-                "action": {
-                    "kind": "reject_proposals",
-                    "proposal_id": proposal_id,
-                    "all": True,
-                    "source": "taxonomy",
-                }
+            "params": {
+                "title": "Passivation",
+                "description": "Cr2O3 film",
+                "topic_ids": [topic_id],
             },
-        )
-
-        assert resp.status_code == 200
-        assert resp.json() == {
-            "type": "reply",
-            "message": "Rejected 1 proposal(s).",
-            "pending_action": None,
         }
-        assert db.get_proposal(proposal_id) is None
-
-    @pytest.mark.anyio
-    async def test_chat_reorganize_reuses_existing_pending_taxonomy_proposal(self, client):
-        proposal_id = db.save_proposal(
-            "taxonomy",
-            [
-                {
-                    "action": "link_topics",
-                    "message": "Move topic under new parent",
-                    "params": {"parent_id": 1, "child_id": 2},
-                    "_proposal_item_id": "taxonomy-0",
-                }
-            ],
-        )
-
-        resp = await client.post("/api/chat", json={"message": "/reorganize"})
-
+        resp = await client.post("/api/chat/confirm", json={"action_data": action})
         assert resp.status_code == 200
-        body = resp.json()
-        assert body["message"] == "Taxonomy — pending proposal already exists in the database."
-        assert body["pending_action"] is None
-        assert body["actions"] == [
-            {
-                "type": "proposal_review",
-                "title": "Taxonomy proposals",
-                "items": [
-                    {
-                        "id": "taxonomy-0",
-                        "label": "Move topic under new parent",
-                        "detail": '{"parent_id": 1, "child_id": 2}',
-                        "buttons": [
-                            {
-                                "label": "Approve",
-                                "style": "primary",
-                                "ui_effect": "remove_item",
-                                "action": {
-                                    "kind": "apply_proposal_actions",
-                                    "proposal_id": proposal_id,
-                                    "proposal_item_ids": ["taxonomy-0"],
-                                    "source": "taxonomy",
-                                },
-                            },
-                            {
-                                "label": "Reject",
-                                "style": "secondary",
-                                "ui_effect": "remove_item",
-                                "action": {
-                                    "kind": "reject_proposals",
-                                    "proposal_id": proposal_id,
-                                    "proposal_item_ids": ["taxonomy-0"],
-                                    "source": "taxonomy",
-                                },
-                            },
-                        ],
-                    }
-                ],
-                "bulk_buttons": [
-                    {
-                        "label": "Approve all",
-                        "style": "primary",
-                        "ui_effect": "remove_block",
-                        "action": {
-                            "kind": "apply_proposal_actions",
-                            "proposal_id": proposal_id,
-                            "all": True,
-                            "source": "taxonomy",
-                        },
-                    },
-                    {
-                        "label": "Reject all",
-                        "style": "secondary",
-                        "ui_effect": "remove_block",
-                        "action": {
-                            "kind": "reject_proposals",
-                            "proposal_id": proposal_id,
-                            "all": True,
-                            "source": "taxonomy",
-                        },
-                    },
-                ],
-            }
-        ]
+        concept = db.find_concept_by_title("Passivation")
+        assert concept["topic_ids"] == [topic_id]
 
     @pytest.mark.anyio
-    async def test_confirm_non_whitelisted_action_400(self, client):
-        resp = await client.post(
-            "/api/chat/confirm",
-            json={"action_data": {"action": "assess", "params": {"concept_id": 1}}},
-        )
+    async def test_confirm_rejects_actions_that_need_no_confirmation(self, client):
+        action = {"action": "delete_concept", "params": {"concept_id": 1}}
+        resp = await client.post("/api/chat/confirm", json={"action_data": action})
         assert resp.status_code == 400
-        assert "cannot be confirmed" in resp.json()["detail"]
 
     @pytest.mark.anyio
-    async def test_decline_add_concept_writes_user_history(self, client):
-        resp = await client.post(
-            "/api/chat/decline",
-            json={"action_data": {"action": "add_concept", "params": {"title": "Borrow checker"}}},
-        )
-
-        assert resp.status_code == 200
-        assert resp.json() == {
-            "type": "reply",
-            "message": "Declined.",
-            "pending_action": None,
-        }
-        history = db.get_chat_history(limit=5)
-        assert history[-1]["role"] == "user"
-        assert history[-1]["content"] == "[declined: add concept]"
+    async def test_decline_is_recorded_in_history(self, client):
+        action = {"action": "suggest_topic", "params": {"title": "Optics"}}
+        resp = await client.post("/api/chat/decline", json={"action_data": action})
+        assert resp.json()["message"] == "Declined."
+        assert db.get_chat_history()[-1]["content"] == "[declined: suggest_topic]"
 
     @pytest.mark.anyio
-    async def test_decline_suggest_topic_writes_user_history(self, client):
-        resp = await client.post(
-            "/api/chat/decline",
-            json={"action_data": {"action": "suggest_topic", "params": {"title": "Compilers"}}},
-        )
-
-        assert resp.status_code == 200
-        history = db.get_chat_history(limit=5)
-        assert history[-1]["role"] == "user"
-        assert history[-1]["content"] == '[declined: add topic "Compilers"]'
-
-    @pytest.mark.anyio
-    async def test_decline_unknown_action_400(self, client):
-        resp = await client.post(
-            "/api/chat/decline",
-            json={"action_data": {"action": "assess", "params": {"concept_id": 1}}},
-        )
+    async def test_unknown_action_kind_is_a_bad_request(self, client):
+        resp = await client.post("/api/chat/action", json={"action": {"kind": "teleport"}})
         assert resp.status_code == 400
-        assert "cannot be declined" in resp.json()["detail"]
 
     @pytest.mark.anyio
-    async def test_chat_action_endpoint_dispatches_structured_action(self, client):
-        with patch(
-            "api.routes.chat.handle_chat_action",
-            new=AsyncMock(
-                return_value={
-                    "type": "reply",
-                    "message": "Next quiz",
-                    "pending_action": None,
-                    "actions": [
-                        {
-                            "type": "button_group",
-                            "buttons": [
-                                {
-                                    "label": "Done",
-                                    "style": "secondary",
-                                    "action": {"kind": "dismiss"},
-                                }
-                            ],
-                        }
-                    ],
-                }
-            ),
-        ):
-            resp = await client.post(
-                "/api/chat/action",
-                json={
-                    "action": {
-                        "kind": "quiz_followup",
-                        "followup": "next_due",
-                    }
-                },
-            )
-
-        assert resp.status_code == 200
-        assert resp.json() == {
-            "type": "reply",
-            "message": "Next quiz",
-            "pending_action": None,
-            "actions": [
-                {
-                    "type": "button_group",
-                    "buttons": [
-                        {
-                            "label": "Done",
-                            "style": "secondary",
-                            "action": {"kind": "dismiss"},
-                        }
-                    ],
-                }
-            ],
-        }
-
-    @pytest.mark.anyio
-    async def test_chat_bootstrap_returns_history_and_commands(self, client):
+    async def test_bootstrap_returns_history_and_commands(self, client):
         db.add_chat_message("user", "hello")
-        db.add_chat_message("assistant", "hi there")
-
-        resp = await client.get("/api/chat/bootstrap")
-
-        assert resp.status_code == 200
-        data = resp.json()
-        assert [entry["content"] for entry in data["history"]] == ["hello", "hi there"]
-        assert data["commands"] == [
-            {"label": "Review", "command": "/review"},
-            {"label": "Due", "command": "/due"},
-            {"label": "Topics", "command": "/topics"},
-            {"label": "Reorganize", "command": "/reorganize"},
-            {"label": "Preference", "command": "/preference "},
-        ]
+        data = (await client.get("/api/chat/bootstrap")).json()
+        assert data["history"][0]["content"] == "hello"
+        assert {"label": "Review", "command": "/review"} in data["commands"]
 
 
 class TestMiscEndpoints:

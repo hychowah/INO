@@ -120,24 +120,11 @@ CREATE TABLE conversations (
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 
--- Small key/value store for cross-turn state (active persona, quiz in progress).
+-- Small key/value store: active persona, the quiz in progress (JSON).
 CREATE TABLE session_state (
     key        TEXT PRIMARY KEY,
     value      TEXT NOT NULL,
     updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
-);
-
--- The one scheduled review question waiting for an answer, if any.
-CREATE TABLE scheduled_review_reminders (
-    id             INTEGER PRIMARY KEY CHECK (id = 1),
-    concept_id     INTEGER NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
-    question_text  TEXT NOT NULL,
-    first_sent_at  TEXT NOT NULL,
-    last_sent_at   TEXT NOT NULL,
-    reminder_count INTEGER NOT NULL DEFAULT 0,
-    status         TEXT NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending', 'answered', 'skipped', 'expired', 'cancelled')),
-    updated_at     TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 
 CREATE TABLE scheduler_state (

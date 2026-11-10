@@ -8,8 +8,6 @@ import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime
 
-import db
-
 _turn_lock = asyncio.Lock()
 _last_activity_at: datetime | None = None
 
@@ -32,9 +30,3 @@ def mark_user_activity() -> None:
 
 def get_last_user_activity() -> datetime | None:
     return _last_activity_at
-
-
-def begin_interactive_turn() -> None:
-    """Common preamble for a user turn: note the activity and clear the answered flag."""
-    mark_user_activity()
-    db.set_session("quiz_answered", None)

@@ -6,7 +6,6 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query
 
 import db
-from services.tools import set_action_source
 
 router = APIRouter()
 
@@ -137,10 +136,9 @@ async def list_concepts(
 @router.delete("/api/concepts/{concept_id}")
 async def delete_concept(concept_id: int):
     """Delete a concept and all its relations, remarks, and review logs."""
-    set_action_source("api")
-
     if not db.delete_concept(concept_id):
         raise HTTPException(status_code=404, detail="Concept not found")
+    db.log_action("delete_concept", {"concept_id": concept_id}, "success", "", source="webui")
     return {"message": f"Concept {concept_id} deleted."}
 
 

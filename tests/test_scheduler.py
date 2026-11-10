@@ -1,11 +1,11 @@
 from datetime import datetime, timedelta
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
 
 import db
-from services import scheduler, state
-from services.review_flow import ReviewQuizResult
+from services import quiz, scheduler, state
+from tests.conftest import generated_question
 
 
 class FakeNotifier:
@@ -17,8 +17,8 @@ class FakeNotifier:
     async def send_text(self, text):
         self.texts.append(text)
 
-    async def send_review(self, concept_id, message):
-        self.reviews.append((concept_id, message))
+    async def send_review(self, active_quiz):
+        self.reviews.append(active_quiz)
 
     async def send_proposals(self, proposal_id, actions):
         self.proposals.append((proposal_id, actions))
@@ -45,15 +45,13 @@ def test_quiet_hours_wrap_midnight(hour, quiet):
 
 
 @pytest.mark.anyio
-async def test_check_reviews_sends_question_for_due_concept(test_db, awake):
+async def test_check_reviews_sends_question_for_due_concept(test_db, awake, fake_llm):
     cid = _due_concept()
+    fake_llm.queue(generated_question(cid))
     notifier = FakeNotifier()
-    quiz = ReviewQuizResult(concept_id=cid, message="What is it?", action_data=None, choices=[])
-    with patch.object(
-        scheduler.review_flow, "generate_review_quiz_from_payload", AsyncMock(return_value=quiz)
-    ):
-        await scheduler.check_reviews(notifier)
-    assert notifier.reviews == [(cid, "What is it?")]
+    await scheduler.check_reviews(notifier)
+    assert [q["concept_ids"] for q in notifier.reviews] == [[cid]]
+    assert quiz.get_active()["scheduled"] is True
 
 
 @pytest.mark.anyio
@@ -72,15 +70,43 @@ async def test_check_reviews_waits_while_user_is_active(test_db, awake):
     assert notifier.reviews == []
 
 
+def _waiting_quiz(cid: int, *, hours_ago: float, scheduled=True, reminders=0) -> None:
+    sent = (datetime.now() - timedelta(hours=hours_ago)).strftime("%Y-%m-%d %H:%M:%S")
+    quiz._save_active(
+        {
+            "concept_ids": [cid],
+            "question": "Q?",
+            "difficulty": 30,
+            "scheduled": scheduled,
+            "asked_at": sent,
+            "last_sent_at": sent,
+            "reminders_sent": reminders,
+        }
+    )
+
+
 @pytest.mark.anyio
-async def test_unanswered_review_gets_a_reminder_after_cooldown(test_db, awake):
+async def test_unanswered_review_waits_then_gets_reminders(test_db, awake):
     cid = _due_concept("Pending Concept")
-    sent = (datetime.now() - timedelta(hours=3)).strftime("%Y-%m-%d %H:%M:%S")
-    db.upsert_scheduled_review_reminder(cid, "Q?", first_sent_at=sent, last_sent_at=sent)
+    notifier = FakeNotifier()
+    _waiting_quiz(cid, hours_ago=0.5)
+    await scheduler.check_reviews(notifier)
+    assert notifier.texts == []
+
+    _waiting_quiz(cid, hours_ago=3)
+    await scheduler.check_reviews(notifier)
+    assert "Pending Concept" in notifier.texts[0]
+    assert quiz.get_active()["reminders_sent"] == 1
+
+
+@pytest.mark.anyio
+async def test_reminders_run_out_and_a_new_question_is_sent(test_db, awake, fake_llm):
+    cid = _due_concept()
+    _waiting_quiz(cid, hours_ago=3, reminders=3)
+    fake_llm.queue(generated_question(cid))
     notifier = FakeNotifier()
     await scheduler.check_reviews(notifier)
-    assert len(notifier.texts) == 1 and "Pending Concept" in notifier.texts[0]
-    assert db.get_scheduled_review_reminder()["reminder_count"] == 1
+    assert notifier.texts == [] and len(notifier.reviews) == 1
 
 
 @pytest.mark.anyio
@@ -126,16 +152,13 @@ def test_review_job_only_exists_with_a_notifier():
 
 @pytest.mark.anyio
 async def test_taxonomy_proposals_are_saved_and_sent(test_db, monkeypatch):
-    db.add_topic("Topic")
-    proposed = [{"action": "update_topic", "params": {"topic_id": 1, "title": "New"}}]
+    proposed = [{"action": "delete_topic", "params": {"topic_id": 1}, "message": "Delete X"}]
     monkeypatch.setattr(
-        scheduler.pipeline,
-        "call_taxonomy_loop",
-        AsyncMock(return_value=("REPLY: Tidied.", proposed)),
+        scheduler.agent, "run_taxonomy", AsyncMock(return_value=("Tidied.", proposed))
     )
     notifier = FakeNotifier()
     await scheduler.run_taxonomy(notifier)
     proposal = db.get_pending_proposal("taxonomy")
-    assert proposal["payload"] == proposed
-    assert notifier.proposals == [(proposal["id"], proposed)]
+    assert proposal["payload"][0]["message"] == "Delete X"
+    assert notifier.proposals[0][0] == proposal["id"]
     assert "Tidied." in notifier.texts[0]

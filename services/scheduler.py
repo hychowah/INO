@@ -12,8 +12,7 @@ from typing import Awaitable, Callable, Protocol
 
 import config
 import db
-from services import backup, pipeline, review_flow, state
-from services.review_state import decide_scheduler_review_action, note_scheduler_reminder_delivery
+from services import agent, backup, proposals, quiz, state
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +24,7 @@ _task: asyncio.Task | None = None
 class Notifier(Protocol):
     async def send_text(self, text: str) -> None: ...
 
-    async def send_review(self, concept_id: int, message: str) -> None: ...
+    async def send_review(self, active_quiz: dict) -> None: ...
 
     async def send_proposals(self, proposal_id: int, actions: list[dict]) -> None: ...
 
@@ -43,17 +42,17 @@ def _user_recently_active() -> bool:
     )
 
 
-def _reminder_text(pending: dict) -> str:
-    remaining = config.REVIEW_REMINDER_MAX - (pending.get("reminder_count", 0) + 1)
-    title = pending.get("concept_title", "your review")
+def _reminder_text(active: dict) -> str:
+    remaining = config.REVIEW_REMINDER_MAX - active.get("reminders_sent", 0) - 1
+    concept = db.get_concept(active["concept_ids"][0]) or {"title": "your review"}
     if remaining > 0:
         plural = "s" if remaining != 1 else ""
         return (
-            f"📚 **Reminder** — a review question on **{title}** is waiting for you. "
+            f"📚 **Reminder** — a review question on **{concept['title']}** is waiting for you. "
             f"Reply when you're ready! ({remaining} reminder{plural} left before I move on)"
         )
     return (
-        f"📚 **Reminder** — last nudge about **{title}**! "
+        f"📚 **Reminder** — last nudge about **{concept['title']}**! "
         "Reply when you're ready, or I'll pick a new concept next time."
     )
 
@@ -62,37 +61,30 @@ async def check_reviews(notifier: Notifier) -> None:
     """Send the next due review question, or nudge about the one still unanswered."""
     if _user_recently_active() or in_quiet_hours():
         return
-    action, pending = decide_scheduler_review_action()
-    if action == "wait":
-        return
-    if action == "remind":
-        await notifier.send_text(_reminder_text(pending))
-        note_scheduler_reminder_delivery(pending)
-        return
+    active = quiz.get_active()
+    if active:
+        waited = datetime.now() - db.parse_datetime(active["last_sent_at"])
+        if waited < timedelta(hours=config.REVIEW_NAG_COOLDOWN_HOURS):
+            return
+        if active.get("scheduled") and active.get("reminders_sent", 0) < config.REVIEW_REMINDER_MAX:
+            await notifier.send_text(_reminder_text(active))
+            quiz.note_reminder_sent()
+            return
+        quiz.clear_active()  # reminders used up, or an interactive quiz left unanswered
 
     due = db.get_due_concepts(limit=1)
-    payload = review_flow.build_review_payload(due[0]["id"]) if due else None
-    if not payload:
-        return
-    quiz = await review_flow.generate_review_quiz_from_payload(
-        payload, author="scheduler", source="scheduler"
-    )
-    if quiz.message.strip():
-        await notifier.send_review(quiz.concept_id, quiz.message)
+    if due:
+        await notifier.send_review(await quiz.start_quiz(due[0]["id"], scheduled=True))
 
 
 async def run_taxonomy(notifier: Notifier | None) -> None:
     """Let the taxonomy agent tidy the topic tree; risky changes become a proposal."""
-    context = pipeline.handle_taxonomy()
-    if not context:
-        return
-    report, proposed = await pipeline.call_taxonomy_loop(context)
-    proposal_id = db.save_proposal("taxonomy", proposed) if proposed else None
+    report, proposed = await agent.run_taxonomy()
+    proposal_id = proposals.save(proposed) if proposed else None
     if notifier is None:
         return
-    text = report.removeprefix("REPLY:").strip()
-    if text:
-        await notifier.send_text(f"🌿 **Weekly taxonomy reorganization**\n\n{text}")
+    if report:
+        await notifier.send_text(f"🌿 **Weekly taxonomy reorganization**\n\n{report}")
     if proposal_id:
         await notifier.send_proposals(proposal_id, proposed)
 

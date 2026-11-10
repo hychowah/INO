@@ -228,39 +228,3 @@ class TestRejectedRenames:
         assert by_action["update_concept"]["proposed_title"] == "Rejected Concept Rename"
         assert by_action["update_topic"]["target_id"] == 7
         assert by_action["update_topic"]["proposed_title"] == "Rejected Topic Rename"
-
-
-# ============================================================================
-# tools.py skip set behavior
-# ============================================================================
-
-
-class TestToolsSkipSet:
-    def test_skip_actions_not_logged(self):
-        from services.tools import _SKIP_LOG_ACTIONS
-
-        assert "fetch" in _SKIP_LOG_ACTIONS
-        assert "list_topics" in _SKIP_LOG_ACTIONS
-        assert "none" in _SKIP_LOG_ACTIONS
-        assert "reply" in _SKIP_LOG_ACTIONS
-
-    def test_mutation_actions_not_in_skip(self):
-        from services.tools import _SKIP_LOG_ACTIONS
-
-        assert "add_concept" not in _SKIP_LOG_ACTIONS
-        assert "assess" not in _SKIP_LOG_ACTIONS
-        assert "quiz" not in _SKIP_LOG_ACTIONS
-        assert "suggest_topic" not in _SKIP_LOG_ACTIONS
-
-
-class TestToolsLoggingHook:
-    def test_fetch_action_not_logged(self):
-        from services.tools import execute_action
-
-        before = action_log.get_action_log_count()
-
-        msg_type, result = execute_action("fetch", {"stats": True})
-
-        assert msg_type == "fetch"
-        assert "stats" in result
-        assert action_log.get_action_log_count() == before

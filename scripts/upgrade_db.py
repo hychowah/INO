@@ -61,12 +61,6 @@ COPIES = [
         "FROM old.action_log",
     ),
     (
-        "scheduled_review_reminders",
-        "old",
-        "SELECT 1, concept_id, question_text, first_sent_at, last_sent_at, reminder_count, "
-        "status, updated_at FROM old.scheduled_review_reminders LIMIT 1",
-    ),
-    (
         "scheduler_state",
         "old",
         "SELECT job_name, last_run_at FROM old.scheduler_state "
@@ -83,7 +77,7 @@ COPIES = [
         "chat",
         "SELECT key, value, COALESCE(updated_at, datetime('now', 'localtime')) "
         "FROM chat.session_state WHERE value IS NOT NULL "
-        "AND key NOT IN ('pipeline_turn_lease', 'user_activity_heartbeat', 'review_in_progress')",
+        "AND key = 'persona'",
     ),
 ]
 
@@ -97,7 +91,6 @@ ORPHAN_CLEANUP = [
     "DELETE FROM review_log WHERE concept_id NOT IN (SELECT id FROM concepts)",
     "DELETE FROM concept_relations WHERE concept_id_low NOT IN (SELECT id FROM concepts) "
     "OR concept_id_high NOT IN (SELECT id FROM concepts)",
-    "DELETE FROM scheduled_review_reminders WHERE concept_id NOT IN (SELECT id FROM concepts)",
 ]
 
 
