@@ -38,7 +38,7 @@ async def test_add_concept_via_execute_llm_response_creates_concept_and_logs(tes
 
     with (
         patch("services.pipeline.repair_action", new=AsyncMock(return_value=None)),
-        patch("db.vectors.upsert_concept"),
+        patch("db.vectors.index_concept"),
     ):
         result = await execute_llm_response("Please add a concept", llm_response)
 

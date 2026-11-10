@@ -3,11 +3,10 @@
 import json
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
 import db
-from api.auth import verify_token
 from api.schemas import ChatActionRequest, ChatRequest, ChatResponse, ConfirmRequest
 from services.chat_session import (
     confirm_chat_action,
@@ -25,7 +24,7 @@ def _sse_event(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
-@router.get("/api/chat/bootstrap", dependencies=[Depends(verify_token)])
+@router.get("/api/chat/bootstrap")
 async def chat_bootstrap():
     """Bootstrap payload for the web chat frontend."""
     return {
@@ -44,7 +43,6 @@ async def chat_bootstrap():
     "/api/chat",
     response_model=ChatResponse,
     response_model_exclude_unset=True,
-    dependencies=[Depends(verify_token)],
 )
 async def chat(req: ChatRequest):
     """Send a message to the learning agent using the shared chat controller."""
@@ -59,7 +57,7 @@ async def chat(req: ChatRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/api/chat/stream", dependencies=[Depends(verify_token)])
+@router.post("/api/chat/stream")
 async def chat_stream(req: ChatRequest):
     """Stream chat status and the final response envelope over SSE."""
     if not req.message.strip():
@@ -91,7 +89,6 @@ async def chat_stream(req: ChatRequest):
     "/api/chat/confirm",
     response_model=ChatResponse,
     response_model_exclude_unset=True,
-    dependencies=[Depends(verify_token)],
 )
 async def confirm_action(req: ConfirmRequest):
     """Confirm a pending action from /api/chat using the shared chat controller."""
@@ -110,7 +107,6 @@ async def confirm_action(req: ConfirmRequest):
     "/api/chat/decline",
     response_model=ChatResponse,
     response_model_exclude_unset=True,
-    dependencies=[Depends(verify_token)],
 )
 async def decline_action(req: ConfirmRequest):
     """Decline a pending action from /api/chat using the shared chat controller."""
@@ -128,7 +124,6 @@ async def decline_action(req: ConfirmRequest):
     "/api/chat/action",
     response_model=ChatResponse,
     response_model_exclude_unset=True,
-    dependencies=[Depends(verify_token)],
 )
 async def run_chat_action(req: ChatActionRequest):
     """Run a structured chat UI action such as quiz navigation or skip."""

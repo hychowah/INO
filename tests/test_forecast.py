@@ -14,7 +14,6 @@ import db
 def _add_concept(title: str, mastery: float = 50.0, days_until_due: int | None = None):
     """Add a concept and optionally set mastery and next_review_at."""
     cid = db.add_concept(title)
-    conn = db._conn()
     updates = {"mastery_level": mastery}
     if days_until_due is not None:
         due_date = (datetime.now() + timedelta(days=days_until_due)).strftime("%Y-%m-%d")
@@ -23,9 +22,7 @@ def _add_concept(title: str, mastery: float = 50.0, days_until_due: int | None =
         # Clear the default next_review_at so it doesn't pollute bucket 0
         updates["next_review_at"] = None
     set_clause = ", ".join(f"{k} = ?" for k in updates)
-    conn.execute(f"UPDATE concepts SET {set_clause} WHERE id = ?", (*updates.values(), cid))
-    conn.commit()
-    conn.close()
+    db.core.execute(f"UPDATE concepts SET {set_clause} WHERE id = ?", (*updates.values(), cid))
     return cid
 
 
@@ -63,7 +60,7 @@ class TestGetDueForecastStructure:
             assert "avg_mastery" in b
 
     def test_invalid_range_type_raises(self, test_db):
-        with pytest.raises(ValueError, match="Invalid range_type"):
+        with pytest.raises(ValueError, match="range_type must be one of"):
             db.get_due_forecast("decades")
 
 

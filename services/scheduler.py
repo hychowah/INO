@@ -1,651 +1,157 @@
-"""
-Learning review scheduler — background task that checks for due reviews
-every N minutes and sends Discord DMs with quiz questions.
+"""Periodic jobs: due-review questions, the weekly taxonomy tidy-up and daily backups.
 
-Pending review tracking (DB-backed, survives restarts):
-    scheduled_review_reminders stores the active question text, timestamps,
-    reminder count, and terminal resolution for one active review per user.
+Jobs run one at a time under the shared turn lock, so they never interleave with a
+conversation. Delivery goes through a Notifier (Discord today); without one, the
+review job is skipped and taxonomy proposals simply wait in the database.
 """
 
 import asyncio
-import inspect
 import logging
-import os
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta, timezone
-from typing import Awaitable, Callable
-
-import discord
+from datetime import datetime, timedelta
+from typing import Awaitable, Callable, Protocol
 
 import config
 import db
-from bot.messages import send_review_question
-from services import backup as backup_service
-from services import pipeline, review_flow, state
-from services.formatting import truncate_for_discord
-from services.review_flow import generate_review_quiz_from_payload
-from services.review_state import (
-    decide_scheduler_review_action,
-    note_scheduler_reminder_delivery,
-    register_scheduler_review_delivery,
-    update_pending_review_delivery,
-)
+from services import backup, pipeline, review_flow, state
+from services.review_state import decide_scheduler_review_action, note_scheduler_reminder_delivery
 
-logger = logging.getLogger("scheduler")
-
-# Module-level state set by start()
-_bot = None
-_authorized_user_id = None
-_review_task: asyncio.Task | None = None
-_shared_task: asyncio.Task | None = None
-_owner_pid = os.getpid()
+logger = logging.getLogger(__name__)
 
 _TICK_SECONDS = 60
-_REVIEW_STARTUP_DELAY_SECONDS = 30
-_OWNER_STALE_SECONDS = _TICK_SECONDS * 3
-_QUIET_HOURS_TZ = timezone(timedelta(hours=8))
+_STARTUP_DELAY_SECONDS = 30
+_task: asyncio.Task | None = None
 
 
-@dataclass(frozen=True)
-class _ScheduledJob:
-    name: str
-    interval_seconds: Callable[[], int]
-    runner: Callable[[], Awaitable[None] | None]
+class Notifier(Protocol):
+    async def send_text(self, text: str) -> None: ...
+
+    async def send_review(self, concept_id: int, message: str) -> None: ...
+
+    async def send_proposals(self, proposal_id: int, actions: list[dict]) -> None: ...
 
 
-def _scheduler_user_id() -> str:
-    """Resolve the scheduler's effective actor for user-scoped persistence."""
-    return state.get_local_user_id()
+def in_quiet_hours(now: datetime | None = None) -> bool:
+    start, end = config.QUIET_HOURS
+    hour = (now or datetime.now()).hour
+    return start <= hour or hour < end if start > end else start <= hour < end
 
 
-# ============================================================================
-# Reminder helpers
-# ============================================================================
+def _user_recently_active() -> bool:
+    last = state.get_last_user_activity()
+    return last is not None and datetime.now() - last < timedelta(
+        minutes=config.SESSION_TIMEOUT_MINUTES
+    )
 
 
-def _parse_session_timestamp(raw_value: str | None) -> datetime | None:
-    if not raw_value:
-        return None
-    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M:%S.%f"):
-        try:
-            parsed_utc = datetime.strptime(raw_value, fmt).replace(tzinfo=UTC)
-            return parsed_utc.astimezone().replace(tzinfo=None)
-        except ValueError:
-            continue
-    return None
+def _reminder_text(pending: dict) -> str:
+    remaining = config.REVIEW_REMINDER_MAX - (pending.get("reminder_count", 0) + 1)
+    title = pending.get("concept_title", "your review")
+    if remaining > 0:
+        plural = "s" if remaining != 1 else ""
+        return (
+            f"📚 **Reminder** — a review question on **{title}** is waiting for you. "
+            f"Reply when you're ready! ({remaining} reminder{plural} left before I move on)"
+        )
+    return (
+        f"📚 **Reminder** — last nudge about **{title}**! "
+        "Reply when you're ready, or I'll pick a new concept next time."
+    )
 
 
-def _is_within_review_quiet_hours(now_utc: datetime | None = None) -> bool:
-    current_utc = now_utc or datetime.now(UTC)
-    if current_utc.tzinfo is None:
-        current_utc = current_utc.replace(tzinfo=UTC)
-
-    local_time = current_utc.astimezone(_QUIET_HOURS_TZ)
-    hour = local_time.hour
-    return hour >= config.REVIEW_QUIET_HOURS_START_HOUR or hour < config.REVIEW_QUIET_HOURS_END_HOUR
-
-
-def _review_in_progress_active() -> bool:
-    value = db.get_session("review_in_progress")
-    if not value:
-        return False
-
-    updated_at = _parse_session_timestamp(db.get_session_updated_at("review_in_progress"))
-    if updated_at is None:
-        return True
-
-    stale_after = timedelta(minutes=config.QUIZ_STALENESS_TIMEOUT_MINUTES)
-    if updated_at <= datetime.now() - stale_after:
-        logger.info("Clearing stale review_in_progress gate")
-        db.set_session("review_in_progress", None)
-        return False
-
-    return True
-
-
-def _update_pending_reminder(pending: dict) -> None:
-    """Increment reminder count + reset sent_at after sending a reminder."""
-    update_pending_review_delivery(pending)
-
-
-def _get_scheduled_review_payload() -> str | None:
-    """Build a scheduler review payload from overdue concepts only.
-
-    Unlike review_flow.handle_review_check(), this path never falls back to the
-    next upcoming concept because scheduled reminders should only fire for
-    concepts that are already due.
-    """
-    due = db.get_due_concepts(limit=5)
-    if not due:
-        return None
-
-    concept = due[0]
-    payload = review_flow.build_review_payload(int(concept["id"]))
-    if not payload:
-        return None
-
-    if len(due) > 1:
-        logger.info("%s more concept(s) due for review", len(due) - 1)
-
-    return payload
-
-
-# ============================================================================
-# Review check & send
-# ============================================================================
-
-
-async def _check_reviews():
-    """Check for due concepts and send review quizzes via DM.
-
-    Flow:
-    1. Suppress if user is in an active session.
-    2. If a review is pending (unanswered):
-       a. Concept deleted? → clear pending, fall through to normal flow.
-       b. < cooldown elapsed? → skip entirely (wait for user).
-       c. ≥ cooldown & reminders left? → send static reminder, return.
-       d. Max reminders reached? → clear pending, fall through.
-    3. No pending review → pick next due concept, send LLM-generated quiz.
-    """
-    with state.pipeline_serialized_nowait() as acquired:
-        if not acquired:
-            logger.debug("Skipping review check — pipeline busy")
-            return
-
-        last_activity_at = state.get_last_user_activity()
-        if last_activity_at:
-            cutoff = datetime.now() - timedelta(minutes=config.SESSION_TIMEOUT_MINUTES)
-            if last_activity_at > cutoff:
-                logger.debug("Skipping review check — user active in session")
-                return
-
-        if _is_within_review_quiet_hours():
-            logger.debug("Skipping review check — within quiet hours")
-            return
-
-        logger.debug("Running review-check...")
-
-        # Suppress if /review command is actively generating a quiz
-        if _review_in_progress_active():
-            logger.debug("Skipping review check — /review command in progress")
-            return
-
-        review_action, pending = decide_scheduler_review_action()
-        if review_action == "wait":
-            return
-        if review_action == "remind" and pending is not None:
-            await _send_review_reminder(pending)
-            return
-
-        try:
-            review_payload = _get_scheduled_review_payload()
-
-            if not review_payload:
-                logger.debug("No pending reviews")
-                return
-
-            logger.info(f"Review due: {review_payload[:80]}")
-            await _send_review_quiz(review_payload)
-
-        except Exception as e:
-            logger.error(f"Error in review-check: {e}", exc_info=True)
-
-
-async def _send_review_reminder(pending: dict):
-    """Send a static reminder DM for an unanswered review (no LLM call).
-    Also re-sets active_concept_id so the assess pipeline works when the
-    user eventually replies."""
-    if not _bot or not _authorized_user_id:
+async def check_reviews(notifier: Notifier) -> None:
+    """Send the next due review question, or nudge about the one still unanswered."""
+    if _user_recently_active() or in_quiet_hours():
         return
-
-    cid = pending.get("concept_id")
-    title = pending.get("concept_title", "Unknown")
-    reminder_count = pending.get("reminder_count", 0) + 1
-    max_reminders = getattr(config, "REVIEW_REMINDER_MAX", 3)
-    remaining = max_reminders - reminder_count
-
-    try:
-        user = await _bot.fetch_user(_authorized_user_id)
-        if not user:
-            return
-
-        if remaining > 0:
-            msg = (
-                f"📚 **Reminder** — You have a pending review question on "
-                f"**{title}**. Reply when you're ready! "
-                f"({remaining} reminder{'s' if remaining != 1 else ''} left before I move on)"
-            )
-        else:
-            msg = (
-                f"📚 **Reminder** — Last nudge about **{title}**! "
-                f"Reply when you're ready, or I'll move to a new concept next time."
-            )
-
-        await user.send(msg)
-        logger.info(f"Sent review reminder #{reminder_count} for concept #{cid}")
-
-        # Update pending state and re-bind quiz context for late answers.
+    action, pending = decide_scheduler_review_action()
+    if action == "wait":
+        return
+    if action == "remind":
+        await notifier.send_text(_reminder_text(pending))
         note_scheduler_reminder_delivery(pending)
-
-    except discord.Forbidden:
-        logger.error("Cannot send DM (forbidden)")
-    except Exception as e:
-        logger.error(f"Error sending review reminder: {e}", exc_info=True)
-
-
-async def _send_review_quiz(payload: str):
-    """
-    Send a review quiz DM using the structured P1 generation flow.
-    payload format: concept_id|context_string
-
-    Prompt 1 (reasoning model): Generates the optimal question from pre-loaded data.
-    Delivery stage: Deterministically formats the P1 output for user delivery.
-    Falls back to single-prompt review-check flow if Prompt 1 fails.
-    """
-    if not _bot or not _authorized_user_id:
-        logger.error("Bot not initialized, can't send review")
         return
 
-    try:
-        user = await _bot.fetch_user(_authorized_user_id)
-        if not user:
-            logger.error(f"Could not find user {_authorized_user_id}")
-            return
-
-        try:
-            quiz = await generate_review_quiz_from_payload(
-                payload,
-                author=str(_authorized_user_id),
-                source="scheduler",
-                track_in_progress=False,
-            )
-            cid = quiz.concept_id
-            message = quiz.message
-
-            if message and message.strip():
-                from bot.handler import _handle_user_message
-
-                await send_review_question(
-                    user.send,
-                    message,
-                    cid,
-                    _handle_user_message,
-                    on_sent=register_scheduler_review_delivery,
-                )
-                logger.info("Sent review DM")
-            else:
-                logger.debug("Empty result for review quiz")
-
-        except ImportError as ie:
-            logger.error(f"Import error: {ie}")
-            await user.send(
-                truncate_for_discord(f"📚 **Learning Review** — Time to review:\n{payload}")
-            )
-
-    except discord.Forbidden:
-        logger.error("Cannot send DM (forbidden)")
-    except Exception as e:
-        logger.error(f"Error sending review: {e}", exc_info=True)
-
-
-async def _send_mode_report(
-    mode_label: str,
-    icon: str,
-    final_result: str,
-    proposed_actions: list,
-    proposal_type: str,
-):
-    """DM the user a mode report with optional proposed-action buttons."""
-    from services.views import ProposedActionsView
-
-    if not _bot or not _authorized_user_id:
-        logger.error(f"Bot not initialized, can't send {mode_label} report")
+    due = db.get_due_concepts(limit=1)
+    payload = review_flow.build_review_payload(due[0]["id"]) if due else None
+    if not payload:
         return
-
-    try:
-        user = await _bot.fetch_user(_authorized_user_id)
-        if not user:
-            logger.error(f"Could not find user {_authorized_user_id}")
-            return
-
-        if final_result and final_result.strip():
-            msg = final_result
-            if msg.startswith("REPLY: "):
-                msg = msg[7:]
-            elif msg.startswith("REPLY:"):
-                msg = msg[6:]
-            if msg.strip():
-                await user.send(f"{icon} **{mode_label}**\n\n{msg[:1900]}")
-                logger.info(f"Sent {mode_label} report DM")
-
-        if proposed_actions:
-            proposal_id = db.save_proposal(proposal_type, proposed_actions)
-            view = ProposedActionsView(
-                proposal_id,
-                proposed_actions,
-                source=proposal_type,
-            )
-            action_lines = []
-            for i, a in enumerate(proposed_actions, 1):
-                name = a.get("action", "unknown")
-                desc = a.get("message", "")[:80]
-                action_lines.append(f"**{i}.** `{name}` — {desc}")
-            proposal_text = (
-                "⏳ **Actions needing your approval:**\n\n"
-                + "\n".join(action_lines)
-                + "\n\nUse the buttons below to approve or reject."
-            )
-            sent_msg = await user.send(content=proposal_text[:1900], view=view)
-            db.update_proposal_message_id(proposal_id, sent_msg.id)
-            logger.info(f"Sent {len(proposed_actions)} proposed {mode_label} actions")
-
-    except discord.Forbidden:
-        logger.error("Cannot send DM (forbidden)")
-    except Exception as e:
-        logger.error(f"Error sending {mode_label} report: {e}", exc_info=True)
-
-
-async def _run_mode_check(
-    *,
-    mode_name: str,
-    build_context: Callable[[], str],
-    empty_message: str,
-    start_message: str,
-    send_report: Callable[[str], Awaitable[None]],
-):
-    logger.debug("Running %s check...", mode_name)
-    with state.pipeline_serialized_nowait() as acquired:
-        if not acquired:
-            logger.debug("Skipping %s check — pipeline busy", mode_name)
-            return
-        try:
-            mode_context = build_context()
-            if not mode_context:
-                logger.debug(empty_message)
-                return
-            logger.info(start_message)
-            await send_report(mode_context)
-        except Exception as e:
-            logger.error("Error in %s check: %s", mode_name, e, exc_info=True)
-
-
-async def _send_taxonomy_report(taxonomy_context: str):
-    """Send taxonomy context to the LLM for reorganization, then DM the report."""
-    await _run_mode_loop_and_report(
-        loop_call=pipeline.call_taxonomy_loop,
-        context=taxonomy_context,
-        mode_label="Weekly Taxonomy Reorganization",
-        icon="🌿",
-        proposal_type="taxonomy",
+    quiz = await review_flow.generate_review_quiz_from_payload(
+        payload, author="scheduler", source="scheduler"
     )
+    if quiz.message.strip():
+        await notifier.send_review(quiz.concept_id, quiz.message)
 
 
-async def _run_mode_loop_and_report(
-    *,
-    loop_call: Callable[[str], Awaitable[tuple[str, list[dict]]]],
-    context: str,
-    mode_label: str,
-    icon: str,
-    proposal_type: str,
-):
-    """Run an operator loop and forward the result through the shared report sender."""
-    try:
-        final_result, proposed_actions = await loop_call(context)
-        await _send_mode_report(
-            mode_label=mode_label,
-            icon=icon,
-            final_result=final_result,
-            proposed_actions=proposed_actions,
-            proposal_type=proposal_type,
+async def run_taxonomy(notifier: Notifier | None) -> None:
+    """Let the taxonomy agent tidy the topic tree; risky changes become a proposal."""
+    context = pipeline.handle_taxonomy()
+    if not context:
+        return
+    report, proposed = await pipeline.call_taxonomy_loop(context)
+    proposal_id = db.save_proposal("taxonomy", proposed) if proposed else None
+    if notifier is None:
+        return
+    text = report.removeprefix("REPLY:").strip()
+    if text:
+        await notifier.send_text(f"🌿 **Weekly taxonomy reorganization**\n\n{text}")
+    if proposal_id:
+        await notifier.send_proposals(proposal_id, proposed)
+
+
+async def run_backup() -> None:
+    logger.info(await asyncio.to_thread(backup.run_backup_cycle))
+
+
+def _jobs(notifier: Notifier | None) -> list[tuple[str, timedelta, Callable[[], Awaitable]]]:
+    jobs = []
+    if notifier is not None:
+        interval = timedelta(minutes=config.REVIEW_CHECK_INTERVAL_MINUTES)
+        jobs.append(("review_check", interval, lambda: check_reviews(notifier)))
+    jobs.append(
+        (
+            "taxonomy",
+            timedelta(hours=config.TAXONOMY_INTERVAL_HOURS),
+            lambda: run_taxonomy(notifier),
         )
-    except Exception as e:
-        logger.error("Error in %s pipeline: %s", proposal_type, e, exc_info=True)
-
-
-async def _check_taxonomy():
-    """Run taxonomy reorganization and DM the report if there are topics."""
-    await _run_mode_check(
-        mode_name="taxonomy",
-        build_context=pipeline.handle_taxonomy,
-        empty_message="Taxonomy: no topics found",
-        start_message="Running taxonomy reorganization LLM loop",
-        send_report=_send_taxonomy_report,
     )
+    jobs.append(("backup", timedelta(hours=config.BACKUP_INTERVAL_HOURS), run_backup))
+    return jobs
 
 
-async def _check_backup():
-    """Run a full backup-and-prune cycle (non-blocking via thread executor)."""
-    logger.info("[BACKUP] Running scheduled backup...")
-    loop = asyncio.get_running_loop()
-    result = await loop.run_in_executor(None, backup_service.run_backup_cycle)
-    logger.info(f"[BACKUP] {result}")
-
-
-def _review_interval_seconds() -> int:
-    return max(60, int(config.REVIEW_CHECK_INTERVAL_MINUTES) * 60)
-
-
-def _backup_interval_seconds() -> int:
-    return max(3600, int(config.BACKUP_INTERVAL_HOURS) * 3600)
-
-
-def _taxonomy_interval_seconds() -> int:
-    return max(3600, int(config.TAXONOMY_INTERVAL_HOURS) * 3600)
-
-
-def _proposal_cleanup_interval_seconds() -> int:
-    return max(3600, int(config.PROPOSAL_CLEANUP_INTERVAL_HOURS) * 3600)
-
-
-async def _check_proposal_cleanup():
-    db.cleanup_expired_proposals()
-
-
-def _job_requires_user_binding(job: _ScheduledJob) -> bool:
-    return job.name in {"review_check", "taxonomy"}
-
-
-_REVIEW_JOB = _ScheduledJob("review_check", _review_interval_seconds, _check_reviews)
-_shared_jobs = [_ScheduledJob("taxonomy", _taxonomy_interval_seconds, _check_taxonomy)]
-_shared_jobs.extend(
-    [
-        _ScheduledJob("backup", _backup_interval_seconds, _check_backup),
-        _ScheduledJob(
-            "proposal_cleanup",
-            _proposal_cleanup_interval_seconds,
-            _check_proposal_cleanup,
-        ),
-    ]
-)
-_SHARED_JOBS = tuple(_shared_jobs)
-
-
-def _job_due(job: _ScheduledJob, now: datetime) -> bool:
-    if job.name == "backup":
-        latest_backup = backup_service.get_latest_backup_datetime()
-        if latest_backup is None:
-            return True
-        return now >= latest_backup + timedelta(seconds=job.interval_seconds())
-
-    state_row = db.get_scheduler_state(job.name)
-    if not state_row or not state_row.get("last_run_at"):
-        return True
-
-    last_run = db._parse_datetime(state_row["last_run_at"])
-    if last_run is None:
-        return True
-
-    return now >= last_run + timedelta(seconds=job.interval_seconds())
-
-
-async def _run_job(job: _ScheduledJob, now: datetime, *, owner_label: str | None = None) -> None:
-    now_iso = now.strftime("%Y-%m-%d %H:%M:%S")
-    previous = db.get_scheduler_state(job.name) or {}
-    log_parts = [f"name={job.name}"]
-    if owner_label:
-        log_parts.append(f"owner={owner_label}")
-    log_parts.append(f"user={_scheduler_user_id()}")
-    logger.info("scheduler.job.start %s", " ".join(log_parts))
-
-    try:
-        with state.current_user_scope(_scheduler_user_id()):
-            result = job.runner()
-            if inspect.isawaitable(result):
-                await result
-        db.upsert_scheduler_state(
-            job.name,
-            last_run_at=now_iso,
-            last_success_at=now_iso,
-            last_error=None,
-        )
-        logger.info("scheduler.job.complete %s", " ".join(log_parts))
-    except Exception as exc:
-        db.upsert_scheduler_state(
-            job.name,
-            last_run_at=now_iso,
-            last_success_at=previous.get("last_success_at"),
-            last_error=str(exc),
-        )
-        logger.error(
-            "scheduler.job.error %s error=%s",
-            " ".join(log_parts),
-            exc,
-            exc_info=True,
-        )
-
-
-async def _run_due_jobs(
-    jobs: tuple[_ScheduledJob, ...],
-    now: datetime,
-    *,
-    owner_label: str,
-) -> None:
-    for job in jobs:
-        if _job_requires_user_binding(job) and _authorized_user_id is None:
-            logger.info(
-                "scheduler.job.skip name=%s owner=%s reason=missing_user_binding",
-                job.name,
-                owner_label,
-            )
+async def run_due_jobs(notifier: Notifier | None, now: datetime | None = None) -> None:
+    """Run every job whose interval has elapsed. A busy turn lock defers the rest."""
+    now = now or datetime.now()
+    for name, interval, job in _jobs(notifier):
+        last_run = db.parse_datetime(db.get_last_run(name))
+        if last_run and now < last_run + interval:
             continue
-        if not _job_due(job, now):
-            continue
-        await _run_job(job, now, owner_label=owner_label)
+        if state.pipeline_busy():
+            return  # a conversation is in progress; try again next tick
+        async with state.pipeline_serialized():
+            try:
+                await job()
+            except Exception:
+                logger.exception("Scheduled job %s failed", name)
+        db.set_last_run(name, now.strftime("%Y-%m-%d %H:%M:%S"))
 
 
-async def _review_loop() -> None:
-    if _bot is None:
-        return
-
-    await _bot.wait_until_ready()
-    logger.info(
-        "Scheduler review loop ready. Reviews every %smin.",
-        config.REVIEW_CHECK_INTERVAL_MINUTES,
-    )
-
-    if _REVIEW_STARTUP_DELAY_SECONDS > 0:
-        await asyncio.sleep(_REVIEW_STARTUP_DELAY_SECONDS)
-
-    try:
-        while not _bot.is_closed():
-            now = datetime.now()
-            if _job_due(_REVIEW_JOB, now):
-                await _run_job(_REVIEW_JOB, now, owner_label="bot")
-            await asyncio.sleep(_TICK_SECONDS)
-    except asyncio.CancelledError:
-        raise
+async def _loop(notifier: Notifier | None) -> None:
+    await asyncio.sleep(_STARTUP_DELAY_SECONDS)
+    while True:
+        await run_due_jobs(notifier)
+        await asyncio.sleep(_TICK_SECONDS)
 
 
-async def _shared_loop(owner_label: str) -> None:
-    owns_lock = False
-    logger.info(
-        ("Scheduler shared loop online. owner=%s taxonomy=%sh backup=%sh cleanup=%sh."),
-        owner_label,
-        config.TAXONOMY_INTERVAL_HOURS,
-        config.BACKUP_INTERVAL_HOURS,
-        config.PROPOSAL_CLEANUP_INTERVAL_HOURS,
-    )
-
-    try:
-        while True:
-            now = datetime.now()
-            now_iso = now.strftime("%Y-%m-%d %H:%M:%S")
-
-            if not owns_lock:
-                owns_lock = db.acquire_scheduler_owner(
-                    _owner_pid,
-                    owner_label,
-                    stale_seconds=_OWNER_STALE_SECONDS,
-                    now=now_iso,
-                )
-                if owns_lock:
-                    logger.info(
-                        "scheduler.owner.acquired pid=%s owner=%s",
-                        _owner_pid,
-                        owner_label,
-                    )
-                else:
-                    await asyncio.sleep(_TICK_SECONDS)
-                    continue
-            elif not db.heartbeat_scheduler_owner(_owner_pid, now=now_iso):
-                owns_lock = False
-                logger.warning(
-                    "scheduler.owner.lost pid=%s owner=%s",
-                    _owner_pid,
-                    owner_label,
-                )
-                await asyncio.sleep(_TICK_SECONDS)
-                continue
-
-            await _run_due_jobs(_SHARED_JOBS, now, owner_label=owner_label)
-            await asyncio.sleep(_TICK_SECONDS)
-    except asyncio.CancelledError:
-        raise
-    finally:
-        if owns_lock:
-            db.release_scheduler_owner(_owner_pid)
-            logger.info(
-                "scheduler.owner.released pid=%s owner=%s",
-                _owner_pid,
-                owner_label,
-            )
+def start(notifier: Notifier | None = None) -> None:
+    global _task
+    _task = asyncio.create_task(_loop(notifier), name="scheduler")
 
 
-def start(bot=None, auth_user_id: int | None = None, *, owner_label: str = "bot"):
-    """Start bot review scheduling and the shared background scheduler.
-
-    Review checks stay bot-owned because they require Discord delivery.
-    Shared jobs use a DB-backed owner lock so either the bot or
-    API process can host them without double-running.
-    """
-    global _bot, _authorized_user_id, _review_task, _shared_task
-
-    loop = asyncio.get_running_loop()
-
-    if bot is not None and auth_user_id:
-        _bot = bot
-        _authorized_user_id = auth_user_id
-        if _review_task is None or _review_task.done():
-            _review_task = loop.create_task(_review_loop(), name="learn-review-scheduler")
-
-    if _shared_task is None or _shared_task.done():
-        _shared_task = loop.create_task(
-            _shared_loop(owner_label),
-            name=f"learn-shared-scheduler-{owner_label}",
-        )
-
-    return _shared_task
-
-
-def stop() -> None:
-    """Stop all scheduler tasks owned by this process."""
-    global _review_task, _shared_task
-
-    db.release_scheduler_owner(_owner_pid)
-
-    for task in (_review_task, _shared_task):
-        if task is not None and not task.done():
-            task.cancel()
-
-    _review_task = None
-    _shared_task = None
+async def stop() -> None:
+    global _task
+    if _task is not None:
+        _task.cancel()
+        try:
+            await _task
+        except asyncio.CancelledError:
+            pass
+        _task = None

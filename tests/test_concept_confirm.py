@@ -18,8 +18,6 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import db
-import db.chat as db_chat
-from db import core as db_core
 from services import views as concept_views
 from services.context import build_lightweight_context
 
@@ -55,14 +53,7 @@ def _get_button(view: concept_views.AddConceptConfirmView, label: str):
 
 
 @pytest.fixture(autouse=True)
-def _temp_db(tmp_path, monkeypatch):
-    """Redirect all DB operations to a temp directory so tests don't touch real data."""
-    chat_path = tmp_path / "chat_history.db"
-    monkeypatch.setattr(db_core, "KNOWLEDGE_DB", tmp_path / "knowledge.db")
-    monkeypatch.setattr(db_core, "CHAT_DB", chat_path)
-    monkeypatch.setattr(db_core, "DATA_DIR", tmp_path)
-    monkeypatch.setattr(db_chat, "CHAT_DB", chat_path)
-    db.init_databases()
+def _temp_db(test_db):
     yield
 
 

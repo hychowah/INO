@@ -29,15 +29,6 @@ from services.review_flow import ReviewQuizResult, generate_review_quiz_from_pay
 from services.review_state import get_pending_review, register_interactive_review_delivery
 from services.tools import execute_action, set_action_source
 
-_db_initialized = False
-
-
-def _ensure_db() -> None:
-    global _db_initialized
-    if not _db_initialized:
-        db.init_databases()
-        _db_initialized = True
-
 
 def _record_exchange(user_text: str, assistant_text: str) -> None:
     if user_text:
@@ -135,7 +126,6 @@ async def _handle_review_request(
     author: str = "chat",
     source: str = "chat",
 ) -> ReviewQuizResult | None:
-    _ensure_db()
     state.begin_interactive_turn()
 
     review_lines = review_flow.handle_review_check()
@@ -146,7 +136,6 @@ async def _handle_review_request(
         review_lines[0],
         author=author,
         source=source,
-        track_in_progress=True,
     )
 
 
@@ -204,7 +193,6 @@ async def handle_reorganize_request(
 
 
 async def _handle_reorganize_request(*, raw_text: str = "/reorganize") -> dict:
-    _ensure_db()
     state.begin_interactive_turn()
     return await _handle_reorganize_command(raw_text)
 
@@ -215,7 +203,6 @@ async def handle_chat_message(text: str, author: str = "chat", source: str = "ch
 
 
 async def _handle_chat_message(text: str, author: str = "chat", source: str = "chat") -> dict:
-    _ensure_db()
     text = text.strip()
     if not text:
         return build_chat_payload("Message cannot be empty.", msg_type="error")
@@ -300,7 +287,6 @@ async def confirm_chat_action(action_data: dict, source: str = "chat") -> dict:
 
 
 async def _confirm_chat_action(action_data: dict, source: str = "chat") -> dict:
-    _ensure_db()
 
     action = require_confirmable_action(action_data, CHAT_CONFIRMABLE_ACTIONS, "confirmed here")
     message = action_data.get("message", "")
@@ -327,7 +313,6 @@ async def decline_chat_action(action_data: dict, source: str = "chat") -> dict:
 
 
 async def _decline_chat_action(action_data: dict, source: str = "chat") -> dict:
-    _ensure_db()
     action = require_confirmable_action(action_data, CHAT_CONFIRMABLE_ACTIONS, "declined here")
     if action in {"suggest_topic", "add_concept"}:
         execute_lightweight_decline(action_data)
@@ -344,7 +329,6 @@ async def handle_chat_action(action: dict, author: str = "chat", source: str = "
 
 
 async def _handle_chat_action(action: dict, author: str = "chat", source: str = "chat") -> dict:
-    _ensure_db()
     kind = str(action.get("kind", "")).lower().strip()
 
     if kind == "send_message":
@@ -373,7 +357,6 @@ async def _handle_chat_action(action: dict, author: str = "chat", source: str = 
 
         result = execute_skip_quiz_action(
             int(concept_id),
-            user_id=state.get_current_user(),
             source=source,
         )
         if "error" in result:

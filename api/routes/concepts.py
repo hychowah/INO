@@ -3,10 +3,9 @@
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query
 
 import db
-from api.auth import verify_token
 from services.tools import set_action_source
 
 router = APIRouter()
@@ -67,7 +66,7 @@ def _concept_sort_value(item: dict, field: str):
     return value if value is not None else -1
 
 
-@router.get("/api/concepts/{concept_id}", dependencies=[Depends(verify_token)])
+@router.get("/api/concepts/{concept_id}")
 async def get_concept(concept_id: int):
     """Concept detail with remarks and review history."""
     detail = db.get_concept_detail(concept_id)
@@ -76,7 +75,7 @@ async def get_concept(concept_id: int):
     return detail
 
 
-@router.get("/api/concepts", dependencies=[Depends(verify_token)])
+@router.get("/api/concepts")
 async def list_concepts(
     topic_id: int | None = None,
     search: str | None = None,
@@ -91,7 +90,7 @@ async def list_concepts(
         raise HTTPException(status_code=400, detail=f"Unsupported sort field '{sort}'")
 
     if search:
-        all_items = db.search_concepts(query=search, limit=per_page * page)
+        all_items = db.search_concepts(search, limit=per_page * page)
     elif topic_id is not None:
         all_items = db.get_concepts_for_topic(topic_id)
     else:
@@ -135,7 +134,7 @@ async def list_concepts(
     return {"items": items, "total": total, "page": page, "per_page": per_page}
 
 
-@router.delete("/api/concepts/{concept_id}", dependencies=[Depends(verify_token)])
+@router.delete("/api/concepts/{concept_id}")
 async def delete_concept(concept_id: int):
     """Delete a concept and all its relations, remarks, and review logs."""
     set_action_source("api")
@@ -145,7 +144,7 @@ async def delete_concept(concept_id: int):
     return {"message": f"Concept {concept_id} deleted."}
 
 
-@router.get("/api/concepts/{concept_id}/relations", dependencies=[Depends(verify_token)])
+@router.get("/api/concepts/{concept_id}/relations")
 async def get_concept_relations(concept_id: int):
     """Get all relationships for a concept."""
     existing = db.get_concept(concept_id)

@@ -17,17 +17,12 @@ logger = logging.getLogger("views")
 VIEW_TIMEOUT = 86400
 
 
-def _interaction_user_id(interaction: discord.Interaction) -> str:
-    return state.get_local_user_id()
-
-
 class _ProposalDecisionView(discord.ui.View):
     """Shared timeout and disable lifecycle for proposal-backed Discord views."""
 
     def __init__(self, proposal_id: int):
         super().__init__(timeout=VIEW_TIMEOUT)
         self.proposal_id = proposal_id
-        self.proposal_user_id = state.get_current_user()
 
     def _disable_all(self):
         for item in self.children:
@@ -35,8 +30,7 @@ class _ProposalDecisionView(discord.ui.View):
                 item.disabled = True
 
     async def on_timeout(self):
-        with state.current_user_scope(self.proposal_user_id):
-            db.delete_proposal(self.proposal_id, user_id=self.proposal_user_id)
+        db.delete_proposal(self.proposal_id)
         self._disable_all()
 
     async def _run_decision_payloads(
@@ -47,13 +41,12 @@ class _ProposalDecisionView(discord.ui.View):
     ) -> list[str]:
         result_parts = []
 
-        with state.current_user_scope(self.proposal_user_id):
-            for payload in (approved_payload, rejected_payload):
-                if not payload:
-                    continue
-                response = await handle_chat_action(payload, source="discord")
-                if response.get("message"):
-                    result_parts.append(response["message"])
+        for payload in (approved_payload, rejected_payload):
+            if not payload:
+                continue
+            response = await handle_chat_action(payload, source="discord")
+            if response.get("message"):
+                result_parts.append(response["message"])
 
         return result_parts
 
@@ -299,7 +292,6 @@ class _LightweightConfirmView(discord.ui.View):
         display_note = await resolve_lightweight_confirmation(
             self.action_data,
             approve=True,
-            user_id=_interaction_user_id(interaction),
         )
         note = f"\n\n{display_note}"
 
@@ -321,7 +313,6 @@ class _LightweightConfirmView(discord.ui.View):
         await resolve_lightweight_confirmation(
             self.action_data,
             approve=False,
-            user_id=_interaction_user_id(interaction),
         )
 
         try:
@@ -449,13 +440,12 @@ class QuizNavigationView(_SingleUseQuizView):
             if include_concept_id:
                 action["concept_id"] = self.concept_id
 
-            with state.current_user_scope(_interaction_user_id(interaction)):
-                async with interaction.channel.typing():
-                    payload = await handle_chat_action(
-                        action,
-                        author=str(interaction.user),
-                        source="discord",
-                    )
+            async with interaction.channel.typing():
+                payload = await handle_chat_action(
+                    action,
+                    author=str(interaction.user),
+                    source="discord",
+                )
             await send_discord_result(
                 interaction.followup.send,
                 payload.get("message", ""),
@@ -556,17 +546,16 @@ class _QuizSkipButton(discord.ui.Button):
             return
 
         try:
-            with state.current_user_scope(_interaction_user_id(interaction)):
-                payload = await handle_chat_action(
-                    {"kind": "skip_quiz", "concept_id": self.parent_view.concept_id},
-                    author=str(interaction.user),
-                    source="discord",
-                )
-                if payload.get("type") == "error":
-                    await interaction.followup.send(f"⚠️ {payload.get('message', '')}")
-                    self.parent_view.stop()
-                    return
-                state.mark_user_activity()
+            payload = await handle_chat_action(
+                {"kind": "skip_quiz", "concept_id": self.parent_view.concept_id},
+                author=str(interaction.user),
+                source="discord",
+            )
+            if payload.get("type") == "error":
+                await interaction.followup.send(f"⚠️ {payload.get('message', '')}")
+                self.parent_view.stop()
+                return
+            state.mark_user_activity()
 
             from bot.messages import send_discord_result
 
@@ -662,13 +651,12 @@ class PreferenceUpdateView(_LightweightConfirmView):
 
         result = "Preferences updated." if approve else "Update discarded."
         try:
-            with state.current_user_scope(_interaction_user_id(interaction)):
-                payload = await (
-                    confirm_chat_action(self.action_data, source="discord")
-                    if approve
-                    else decline_chat_action(self.action_data, source="discord")
-                )
-                result = payload.get("message") or result
+            payload = await (
+                confirm_chat_action(self.action_data, source="discord")
+                if approve
+                else decline_chat_action(self.action_data, source="discord")
+            )
+            result = payload.get("message") or result
         except Exception as e:
             if not approve:
                 raise

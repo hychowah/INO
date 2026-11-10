@@ -56,17 +56,15 @@ async def resolve_lightweight_confirmation(
     action_data: dict,
     *,
     approve: bool,
-    user_id: str,
     source: str = "discord",
 ) -> str | None:
-    """Execute a Discord lightweight confirm or decline inside the canonical user scope."""
-    with state.current_user_scope(user_id):
-        async with state.pipeline_serialized():
-            if approve:
-                _success, display_note = execute_lightweight_confirm(action_data, source=source)
-                return display_note
-            execute_lightweight_decline(action_data)
-            return None
+    """Execute a Discord lightweight confirm or decline."""
+    async with state.pipeline_serialized():
+        if approve:
+            _success, display_note = execute_lightweight_confirm(action_data, source=source)
+            return display_note
+        execute_lightweight_decline(action_data)
+        return None
 
 
 def normalize_action(action_data: dict | str | None) -> str:

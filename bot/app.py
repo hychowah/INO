@@ -11,4 +11,3 @@ bot = commands.Bot(
     intents=intents,
     help_command=None,
 )
-bot._restart_requested = False

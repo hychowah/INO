@@ -1,13 +1,14 @@
 """SPA page routes served by FastAPI."""
 
-from pathlib import Path
-
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import FileResponse, HTMLResponse
 
+import config
+
+FRONTEND_DIST = config.BASE_DIR / "frontend" / "dist"
+
 router = APIRouter(include_in_schema=False)
-FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
-RESERVED_PREFIXES = ("api", "assets", "static")
+RESERVED_PREFIXES = ("api", "assets")
 
 
 def _frontend_missing_response() -> HTMLResponse:

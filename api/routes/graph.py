@@ -1,14 +1,13 @@
 """Knowledge graph endpoint."""
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 
 import db
-from api.auth import verify_token
 
 router = APIRouter()
 
 
-@router.get("/api/graph", dependencies=[Depends(verify_token)])
+@router.get("/api/graph")
 async def get_graph(
     topic_id: int | None = None,
     min_mastery: int | None = None,

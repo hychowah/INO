@@ -466,7 +466,7 @@ def _handle_suggest_topic(params: Dict) -> Tuple[str, Any]:
     return ("reply", "\n".join(lines))
 
 
-def skip_quiz(concept_id: int, user_id: str = "default", source: str = "discord") -> dict:
+def skip_quiz(concept_id: int, source: str = "discord") -> dict:
     """Skip a quiz question without answering. Scores as quality=5 with
     synthetic difficulty, writes a synthetic remark, and logs the review.
 
@@ -548,7 +548,6 @@ def skip_quiz(concept_id: int, user_id: str = "default", source: str = "discord"
         result_type="reply",
         result=f"score {current_score}→{new_score}",
         source=source,
-        user_id=user_id,
     )
 
     logger.info(

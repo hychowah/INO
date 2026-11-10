@@ -8,10 +8,10 @@ build/
 # Virtual environment
 venv/
 
-# Data (ignore local vector store and SQLite databases; track persona presets, skill files, and preferences)
-data/vectors/
+# Runtime data (personas, skills and the preferences template are tracked)
+data/*.db*
+data/models/
 data/llm_failures/
-data/*.db
 data/preferences.md
 
 # IDE
@@ -27,9 +27,6 @@ Thumbs.db
 # Backups
 backups/
 
-
-# Manual prompt inspection logs
-scripts/prompt_logs/
 
 # Testing / coverage
 .pytest_cache/

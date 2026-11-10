@@ -2,10 +2,9 @@
 
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query
 
 import db
-from api.auth import verify_token
 
 router = APIRouter()
 
@@ -23,7 +22,7 @@ def _parse_action_time_filter(time_filter: str) -> datetime | None:
     raise HTTPException(status_code=400, detail="Invalid time filter")
 
 
-@router.get("/api/reviews", dependencies=[Depends(verify_token)])
+@router.get("/api/reviews")
 async def get_reviews(
     concept_id: int | None = None,
     limit: int = Query(default=50, ge=1, le=200),
@@ -34,7 +33,7 @@ async def get_reviews(
     return db.get_recent_reviews(concept_id, limit=limit)
 
 
-@router.get("/api/forecast", dependencies=[Depends(verify_token)])
+@router.get("/api/forecast")
 async def get_forecast(range: str = "weeks"):
     """Forecast summary payload used by the React forecast page."""
     try:
@@ -43,7 +42,7 @@ async def get_forecast(range: str = "weeks"):
         raise HTTPException(status_code=400, detail=str(e)) from e
 
 
-@router.get("/api/forecast/concepts", dependencies=[Depends(verify_token)])
+@router.get("/api/forecast/concepts")
 async def get_forecast_concepts(range: str = "weeks", bucket: str = "0"):
     """Forecast bucket detail payload used by the React forecast page."""
     try:
@@ -52,7 +51,7 @@ async def get_forecast_concepts(range: str = "weeks", bucket: str = "0"):
         raise HTTPException(status_code=400, detail=str(e)) from e
 
 
-@router.get("/api/actions", dependencies=[Depends(verify_token)])
+@router.get("/api/actions")
 async def get_actions(
     action: str | None = None,
     source: str | None = None,
@@ -83,7 +82,7 @@ async def get_actions(
     return {"items": items, "total": total, "page": page, "per_page": per_page}
 
 
-@router.get("/api/actions/filters", dependencies=[Depends(verify_token)])
+@router.get("/api/actions/filters")
 async def get_action_filters():
     """Distinct action and source values for action-log filters."""
     return {

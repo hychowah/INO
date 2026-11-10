@@ -1,16 +1,5 @@
-"""
-Database package for Learning Agent.
-Re-exports all public functions for backward compatibility.
+"""Persistence layer. Import as `import db` and call `db.<function>()`."""
 
-Import as `import db` — all existing `db.function()` calls continue to work.
-Individual submodules can also be imported directly for focused work:
-  from db.topics import add_topic, get_topic
-  from db.concepts import get_due_concepts
-  etc.
-"""
-
-# Core: init, helpers, connection
-# Action Log (audit trail)
 from db.action_log import (
     get_action_log,
     get_action_log_count,
@@ -20,19 +9,14 @@ from db.action_log import (
     get_rejected_renames,
     log_action,
 )
-
-# Chat & Session
 from db.chat import (
     add_chat_message,
     clear_chat_history,
-    clear_session,
     get_chat_history,
     get_session,
     get_session_updated_at,
     set_session,
 )
-
-# Concepts
 from db.concepts import (
     add_concept,
     delete_concept,
@@ -53,41 +37,20 @@ from db.concepts import (
     unlink_concept,
     update_concept,
 )
-from db.core import (
-    CHAT_DB,
-    DATA_DIR,
-    KNOWLEDGE_DB,
-    SCHEMA_VERSION,
-    _conn,
-    _connection,
-    _normalize_dt_str,
-    _now_iso,
-    _parse_datetime,
-    init_databases,
-)
-
-# Preferences (persona selection)
+from db.core import init_db, normalize_dt, now_iso, parse_datetime
 from db.preferences import (
-    DEFAULT_PERSONA,
-    PERSONAS_DIR,
     get_available_personas,
     get_persona,
     get_persona_content,
     set_persona,
 )
 from db.proposals import (
-    cleanup_expired as cleanup_expired_proposals,
-)
-from db.proposals import (
     delete_proposal,
     get_pending_proposal,
     get_proposal,
     save_proposal,
-    update_proposal_message_id,
     update_proposal_payload,
 )
-
-# Concept Relations (cross-concept edges)
 from db.relations import (
     MAX_RELATIONS_PER_CONCEPT,
     VALID_RELATION_TYPES,
@@ -103,8 +66,6 @@ from db.review_reminders import (
     update_scheduled_review_reminder_delivery,
     upsert_scheduled_review_reminder,
 )
-
-# Reviews & Remarks
 from db.reviews import (
     add_remark,
     add_review,
@@ -114,19 +75,7 @@ from db.reviews import (
     get_remarks,
     get_review_stats,
 )
-
-# Proposals (confirmation flows)
-from db.scheduler_state import (
-    acquire_scheduler_owner,
-    get_scheduler_owner,
-    get_scheduler_state,
-    get_scheduler_states,
-    heartbeat_scheduler_owner,
-    release_scheduler_owner,
-    upsert_scheduler_state,
-)
-
-# Topics
+from db.scheduler_state import get_last_run, set_last_run
 from db.topics import (
     add_topic,
     delete_topic,
@@ -139,15 +88,9 @@ from db.topics import (
     get_topic_parents,
     get_topic_relations,
     link_topics,
+    search_similar_topics,
     search_topics,
     unlink_topics,
     update_topic,
 )
-
-# Vector store (semantic search)
-try:
-    from db.vectors import find_nearest_concepts, search_similar_concepts, search_similar_topics
-
-    VECTORS_AVAILABLE = True
-except ImportError:
-    VECTORS_AVAILABLE = False
+from db.vectors import find_nearest_concepts, index_missing

@@ -2,13 +2,10 @@
 Tests for db.relations — concept-to-concept relationship CRUD.
 """
 
-import pytest
-
 import db
 from db.relations import (
     MAX_RELATIONS_PER_CONCEPT,
     VALID_RELATION_TYPES,
-    _normalize_pair,
     add_relation,
     add_relations_from_assess,
     get_all_relations,
@@ -36,16 +33,6 @@ def _make_concept(title, topic_id=None):
 # ============================================================================
 # Normalization
 # ============================================================================
-
-
-class TestNormalization:
-    def test_normalize_pair_orders_correctly(self):
-        assert _normalize_pair(5, 3) == (3, 5)
-        assert _normalize_pair(1, 10) == (1, 10)
-
-    def test_normalize_pair_rejects_self(self):
-        with pytest.raises(ValueError, match="self-referential"):
-            _normalize_pair(7, 7)
 
 
 # ============================================================================

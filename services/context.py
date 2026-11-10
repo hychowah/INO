@@ -123,7 +123,7 @@ def build_system_prompt(persona: str | None = None, mode: str = "command") -> st
     skill_set = _mode_to_skill_set(mode)
 
     persona_content = get_persona_content(persona)
-    persona_path = db.PERSONAS_DIR / f"{persona}.md"
+    persona_path = config.PERSONAS_DIR / f"{persona}.md"
     persona_mtime = persona_path.stat().st_mtime if persona_path.exists() else 0
 
     cache_key = (persona, skill_set)

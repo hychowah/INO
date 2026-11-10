@@ -14,17 +14,11 @@ from unittest.mock import patch
 import pytest
 
 import db
-from db import core as db_core
 from services.tools import _check_concept_duplicate, execute_action
 
 
 @pytest.fixture(autouse=True)
-def _temp_db(tmp_path, monkeypatch):
-    """Redirect all DB operations to a temp directory so tests don't touch real data."""
-    monkeypatch.setattr(db_core, "KNOWLEDGE_DB", tmp_path / "knowledge.db")
-    monkeypatch.setattr(db_core, "CHAT_DB", tmp_path / "chat_history.db")
-    monkeypatch.setattr(db_core, "DATA_DIR", tmp_path)
-    db.init_databases()
+def _temp_db(test_db):
     yield
 
 
@@ -228,8 +222,8 @@ class TestConceptCountIntegrity:
         cid = db.add_concept(title="Vector Fallback Concept", topic_ids=[tid])
 
         with patch(
-            "db.vectors.search_similar_concepts",
-            return_value=[{"id": 999999, "title": "stale", "score": 0.9}],
+            "db.vectors.search_concepts",
+            return_value=[{"id": 999999, "score": 0.9}],
         ):
             matches = db.search_concepts("Vector Fallback Concept", limit=10)
 

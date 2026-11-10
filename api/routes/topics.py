@@ -1,26 +1,25 @@
 """Read-only topic endpoints."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 
 import db
-from api.auth import verify_token
 
 router = APIRouter()
 
 
-@router.get("/api/topics/flat", dependencies=[Depends(verify_token)])
+@router.get("/api/topics/flat")
 async def get_topics_flat():
     """Flat topic list for dropdowns and lightweight filters."""
     return db.get_all_topics()
 
 
-@router.get("/api/topic-map", dependencies=[Depends(verify_token)])
+@router.get("/api/topic-map")
 async def get_topic_map():
     """Flat topic DAG with per-topic stats and parent/child ids."""
     return db.get_topic_map()
 
 
-@router.get("/api/topics/{topic_id}", dependencies=[Depends(verify_token)])
+@router.get("/api/topics/{topic_id}")
 async def get_topic(topic_id: int):
     """Topic detail with concepts."""
     topic = db.get_topic(topic_id)

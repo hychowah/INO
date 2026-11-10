@@ -11,20 +11,12 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-import config
 import db
 from api import app
 
 # ============================================================================
 # Fixtures
 # ============================================================================
-
-
-@pytest.fixture(autouse=True)
-def _no_auth():
-    """Disable auth for all tests by default."""
-    with patch.object(config, "API_SECRET_KEY", ""):
-        yield
 
 
 @pytest.fixture
@@ -470,28 +462,6 @@ class TestChat:
         assert "cannot be declined" in resp.json()["detail"]
 
     @pytest.mark.anyio
-    async def test_chat_401_missing_token_when_auth_enabled(self, test_db):
-        with patch.object(config, "API_SECRET_KEY", "real-secret"):
-            transport = ASGITransport(app=app)
-            async with AsyncClient(transport=transport, base_url="http://test") as ac:
-                resp = await ac.post("/api/chat", json={"message": "hello"})
-                assert resp.status_code == 401
-
-    @pytest.mark.anyio
-    async def test_chat_allows_local_fastapi_ui_without_token_when_auth_enabled(self, test_db):
-        with patch.object(config, "API_SECRET_KEY", "real-secret"):
-            transport = ASGITransport(app=app)
-            async with AsyncClient(transport=transport, base_url="http://127.0.0.1:8080") as ac:
-                resp = await ac.post("/api/chat", json={"message": "/ping"})
-
-        assert resp.status_code == 200
-        assert resp.json() == {
-            "type": "reply",
-            "message": "Pong!",
-            "pending_action": None,
-        }
-
-    @pytest.mark.anyio
     async def test_chat_action_endpoint_dispatches_structured_action(self, client):
         with patch(
             "api.routes.chat.handle_chat_action",
@@ -913,13 +883,10 @@ class TestReviewsAndLogs:
         stale_id = db.log_action("assess", {}, "success", "old")
         fresh_id = db.log_action("quiz", {}, "success", "new")
 
-        conn = db._conn()
-        conn.execute(
+        db.core.execute(
             "UPDATE action_log SET created_at = ? WHERE id = ?",
             ((datetime.now() - timedelta(days=10)).strftime("%Y-%m-%d %H:%M:%S"), stale_id),
         )
-        conn.commit()
-        conn.close()
 
         resp = await client.get("/api/actions?time=7d")
 
@@ -975,14 +942,3 @@ class TestGraph:
 # ============================================================================
 # Auth
 # ============================================================================
-
-
-class TestAuth:
-    @pytest.mark.anyio
-    async def test_health_no_auth_required(self, test_db):
-        """Health check should work even with auth enabled."""
-        with patch.object(config, "API_SECRET_KEY", "real-secret"):
-            transport = ASGITransport(app=app)
-            async with AsyncClient(transport=transport, base_url="http://test") as ac:
-                resp = await ac.get("/api/health")
-                assert resp.status_code == 200

@@ -13,7 +13,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-import config
 import services.llm as llm_module
 from services.llm import (
     LLMError,
@@ -240,40 +239,6 @@ class TestOpenAICompatibleProvider:
 # ============================================================================
 # 3. Provider Factory
 # ============================================================================
-
-
-class TestProviderFactory:
-    @pytest.fixture(autouse=True)
-    def _reset_singleton(self):
-        llm_module._provider_instance = None
-        yield
-        llm_module._provider_instance = None
-
-    def test_openai_compat_missing_config(self):
-        with (
-            patch.object(config, "LLM_PROVIDER", "openai_compat"),
-            patch.object(config, "LLM_API_BASE_URL", None),
-            patch.object(config, "LLM_API_KEY", None),
-            patch.object(config, "LLM_MODEL", None),
-        ):
-            with pytest.raises(LLMError) as exc_info:
-                get_provider()
-            assert not exc_info.value.retryable
-
-    def test_openai_compat_valid_config(self):
-        with (
-            patch.object(config, "LLM_PROVIDER", "openai_compat"),
-            patch.object(config, "LLM_API_BASE_URL", "https://api.test.com/v1"),
-            patch.object(config, "LLM_API_KEY", "test-key"),
-            patch.object(config, "LLM_MODEL", "test-model"),
-        ):
-            p = get_provider()
-            assert isinstance(p, OpenAICompatibleProvider)
-
-    def test_unknown_provider(self):
-        with patch.object(config, "LLM_PROVIDER", "invalid"):
-            with pytest.raises(LLMError, match="Unknown"):
-                get_provider()
 
 
 # ============================================================================

@@ -1,246 +1,142 @@
-"""
-Action log operations — audit trail for bot actions.
-"""
+"""Audit trail of every action the tutor executed (shown on the Activity page)."""
 
 import json
 import logging
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any
 
-from db.core import _conn, _now_iso, _uid
+from db.core import execute, now_iso, query, query_one
 
-logger = logging.getLogger("db.action_log")
+logger = logging.getLogger(__name__)
 
-# Maximum stored length for params and result fields
 _MAX_PARAMS_LEN = 2000
 _MAX_RESULT_LEN = 500
 
 
-# ============================================================================
-# Write
-# ============================================================================
+def _truncate(text: str | None, limit: int) -> str | None:
+    if text is None or len(text) <= limit:
+        return text
+    return text[: limit - 1] + "…"
 
 
 def log_action(
-    action: str,
-    params: Any,
-    result_type: str,
-    result: str,
-    source: str = "discord",
-    user_id: Optional[str] = None,
+    action: str, params: Any, result_type: str, result: str, source: str = "discord"
 ) -> int:
-    """Insert an action log entry. Returns the log entry ID.
-
-    params: dict or JSON string — will be serialized and truncated.
-    result: truncated to _MAX_RESULT_LEN chars.
-    """
-    # Serialize params
-    if isinstance(params, dict):
-        params_str = json.dumps(params, default=str)
-    elif params is not None:
-        params_str = str(params)
-    else:
-        params_str = None
-
-    # Truncate
-    if params_str and len(params_str) > _MAX_PARAMS_LEN:
-        params_str = params_str[: _MAX_PARAMS_LEN - 1] + "…"
-    result_str = str(result) if result is not None else ""
-    if len(result_str) > _MAX_RESULT_LEN:
-        result_str = result_str[: _MAX_RESULT_LEN - 1] + "…"
-    uid = user_id or _uid()
-
-    conn = _conn()
-    cursor = conn.execute(
-        """INSERT INTO action_log
-           (action, params, result_type, result, source, user_id, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)""",
-        (action, params_str, result_type, result_str, source, uid, _now_iso()),
-    )
-    entry_id = cursor.lastrowid
-    conn.commit()
-    conn.close()
-    return entry_id
+    params_str = json.dumps(params, default=str) if isinstance(params, dict) else params
+    return execute(
+        "INSERT INTO action_log (action, params, result_type, result, source, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            action,
+            _truncate(None if params_str is None else str(params_str), _MAX_PARAMS_LEN),
+            result_type,
+            _truncate(str(result or ""), _MAX_RESULT_LEN),
+            source,
+            now_iso(),
+        ),
+    ).lastrowid
 
 
-# ============================================================================
-# Read
-# ============================================================================
+def _filters(
+    action_filter: str | None,
+    source_filter: str | None,
+    since: datetime | None,
+    search: str | None,
+) -> tuple[str, list]:
+    clauses, params = [], []
+    if action_filter:
+        clauses.append("action = ?")
+        params.append(action_filter)
+    if source_filter:
+        clauses.append("source = ?")
+        params.append(source_filter)
+    if since:
+        clauses.append("created_at >= ?")
+        params.append(since.strftime("%Y-%m-%d %H:%M:%S"))
+    if search:
+        clauses.append("(action LIKE ? OR params LIKE ? OR result LIKE ?)")
+        params.extend([f"%{search}%"] * 3)
+    return (" WHERE " + " AND ".join(clauses)) if clauses else "", params
 
 
 def get_action_log(
     limit: int = 50,
     offset: int = 0,
-    action_filter: Optional[str] = None,
-    source_filter: Optional[str] = None,
-    since: Optional[datetime] = None,
-    search: Optional[str] = None,
-    *,
-    user_id: Optional[str] = None,
-) -> List[Dict[str, Any]]:
-    """Query action log with optional filters, ordered by created_at DESC."""
-    uid = user_id or _uid()
-    clauses: list[str] = ["user_id = ?"]
-    params: list[Any] = [uid]
-
-    if action_filter:
-        clauses.append("action = ?")
-        params.append(action_filter)
-    if source_filter:
-        clauses.append("source = ?")
-        params.append(source_filter)
-    if since:
-        clauses.append("created_at >= ?")
-        params.append(since.strftime("%Y-%m-%d %H:%M:%S"))
-    if search:
-        clauses.append("(action LIKE ? OR params LIKE ? OR result LIKE ?)")
-        like = f"%{search}%"
-        params.extend([like, like, like])
-
-    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
-    sql = f"SELECT * FROM action_log{where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?"
-    params.extend([limit, offset])
-
-    conn = _conn()
-    rows = conn.execute(sql, params).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+    action_filter: str | None = None,
+    source_filter: str | None = None,
+    since: datetime | None = None,
+    search: str | None = None,
+) -> list[dict]:
+    where, params = _filters(action_filter, source_filter, since, search)
+    return query(
+        f"SELECT * FROM action_log{where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+        [*params, limit, offset],
+    )
 
 
 def get_action_log_count(
-    action_filter: Optional[str] = None,
-    source_filter: Optional[str] = None,
-    since: Optional[datetime] = None,
-    search: Optional[str] = None,
-    *,
-    user_id: Optional[str] = None,
+    action_filter: str | None = None,
+    source_filter: str | None = None,
+    since: datetime | None = None,
+    search: str | None = None,
 ) -> int:
-    """Count action log entries matching the given filters."""
-    uid = user_id or _uid()
-    clauses: list[str] = ["user_id = ?"]
-    params: list[Any] = [uid]
-
-    if action_filter:
-        clauses.append("action = ?")
-        params.append(action_filter)
-    if source_filter:
-        clauses.append("source = ?")
-        params.append(source_filter)
-    if since:
-        clauses.append("created_at >= ?")
-        params.append(since.strftime("%Y-%m-%d %H:%M:%S"))
-    if search:
-        clauses.append("(action LIKE ? OR params LIKE ? OR result LIKE ?)")
-        like = f"%{search}%"
-        params.extend([like, like, like])
-
-    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
-    sql = f"SELECT COUNT(*) FROM action_log{where}"
-
-    conn = _conn()
-    count = conn.execute(sql, params).fetchone()[0]
-    conn.close()
-    return count
+    where, params = _filters(action_filter, source_filter, since, search)
+    return query_one(f"SELECT COUNT(*) AS n FROM action_log{where}", params)["n"]
 
 
-def get_action_summary(days: int = 7, *, user_id: Optional[str] = None) -> Dict[str, Any]:
-    """Aggregate action counts by type for the last N days."""
-    uid = user_id or _uid()
+def get_action_summary(days: int = 7) -> dict:
+    """Action counts by type for the last `days` days and for today."""
     since = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
-    today_start = datetime.now().replace(hour=0, minute=0, second=0).strftime("%Y-%m-%d %H:%M:%S")
+    today = datetime.now().strftime("%Y-%m-%d 00:00:00")
 
-    conn = _conn()
+    def counts(start: str) -> dict[str, int]:
+        rows = query(
+            "SELECT action, COUNT(*) AS n FROM action_log WHERE created_at >= ? "
+            "GROUP BY action ORDER BY n DESC",
+            (start,),
+        )
+        return {row["action"]: row["n"] for row in rows}
 
-    # Counts for the period
-    rows = conn.execute(
-        "SELECT action, COUNT(*) as cnt FROM action_log "
-        "WHERE created_at >= ? AND user_id = ? GROUP BY action ORDER BY cnt DESC",
-        (since, uid),
-    ).fetchall()
-    by_action = {r["action"]: r["cnt"] for r in rows}
-
-    # Today's counts
-    today_rows = conn.execute(
-        "SELECT action, COUNT(*) as cnt FROM action_log "
-        "WHERE created_at >= ? AND user_id = ? GROUP BY action ORDER BY cnt DESC",
-        (today_start, uid),
-    ).fetchall()
-    today_by_action = {r["action"]: r["cnt"] for r in today_rows}
-
-    # Total count
-    total = conn.execute(
-        "SELECT COUNT(*) FROM action_log WHERE created_at >= ? AND user_id = ?", (since, uid)
-    ).fetchone()[0]
-    today_total = conn.execute(
-        "SELECT COUNT(*) FROM action_log WHERE created_at >= ? AND user_id = ?", (today_start, uid)
-    ).fetchone()[0]
-
-    conn.close()
-
+    by_action, today_by_action = counts(since), counts(today)
     return {
         "days": days,
-        "total": total,
-        "today_total": today_total,
+        "total": sum(by_action.values()),
+        "today_total": sum(today_by_action.values()),
         "by_action": by_action,
         "today_by_action": today_by_action,
     }
 
 
-def get_rejected_renames(days: int = 90) -> List[Dict[str, Any]]:
-    """Return rejected rename actions (update_topic / update_concept) from the last N days.
-
-    Used by taxonomy context to suppress renames already rejected by the user.
-
-    Returns a list of dicts with keys: action, target_id, proposed_title, rejected_at.
-    Entries with malformed/truncated params JSON are silently skipped.
-    """
+def get_rejected_renames(days: int = 90) -> list[dict]:
+    """Renames the user rejected recently, so the taxonomy job does not propose them again."""
     since = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
-    conn = _conn()
-    rows = conn.execute(
+    rows = query(
         "SELECT id, action, params, created_at FROM action_log "
-        "WHERE action IN ('update_topic', 'update_concept') "
-        "AND result_type = 'rejected' "
+        "WHERE action IN ('update_topic', 'update_concept') AND result_type = 'rejected' "
         "AND created_at >= ? ORDER BY created_at DESC",
         (since,),
-    ).fetchall()
-    conn.close()
-
+    )
     results = []
     for row in rows:
         try:
-            params = json.loads(row["params"]) if row["params"] else {}
+            params = json.loads(row["params"] or "{}")
         except json.JSONDecodeError:
-            logger.warning(f"Malformed action_log params (truncated?): entry #{row['id']}")
+            logger.warning("Skipping action_log #%s: params are not valid JSON", row["id"])
             continue
-        target_id = params.get("topic_id") or params.get("concept_id")
-        proposed_title = params.get("title") or params.get("new_title")
         results.append(
             {
                 "action": row["action"],
-                "target_id": target_id,
-                "proposed_title": proposed_title,
+                "target_id": params.get("topic_id") or params.get("concept_id"),
+                "proposed_title": params.get("title") or params.get("new_title"),
                 "rejected_at": row["created_at"],
             }
         )
     return results
 
 
-def get_distinct_actions() -> List[str]:
-    """Return distinct action names present in the log."""
-    conn = _conn()
-    rows = conn.execute("SELECT DISTINCT action FROM action_log ORDER BY action").fetchall()
-    conn.close()
-    return [r["action"] for r in rows]
+def get_distinct_actions() -> list[str]:
+    return [row["action"] for row in query("SELECT DISTINCT action FROM action_log ORDER BY 1")]
 
 
-def get_distinct_sources() -> List[str]:
-    """Return distinct source values present in the log."""
-    conn = _conn()
-    rows = conn.execute("SELECT DISTINCT source FROM action_log ORDER BY source").fetchall()
-    conn.close()
-    return [r["source"] for r in rows]
-
-
-# ============================================================================
-# Cleanup
-# ============================================================================
+def get_distinct_sources() -> list[str]:
+    return [row["source"] for row in query("SELECT DISTINCT source FROM action_log ORDER BY 1")]

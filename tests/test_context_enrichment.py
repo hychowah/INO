@@ -34,16 +34,7 @@ from services.context import (
 
 @pytest.fixture(autouse=True)
 def _temp_db(test_db):
-    """Use conftest's test_db fixture + patch CHAT_DB on db.chat module too."""
-    import db.chat as db_chat
-
-    chat_path = test_db / "chat_history.db"
-    original_chat_db = db_chat.CHAT_DB
-    db_chat.CHAT_DB = chat_path
-    # Re-init chat tables in the patched path
-    db.init_databases()
     yield
-    db_chat.CHAT_DB = original_chat_db
 
 
 @pytest.fixture

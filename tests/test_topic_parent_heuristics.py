@@ -14,7 +14,7 @@ class TestResolveTopicIdsAutoParent:
 
         parent_id = db.add_topic(title="Python", description="Python language")
 
-        def fake_search(query, limit=10, score_threshold=0.3):
+        def fake_search(query, limit=10, min_score=0.3):
             if "Python" in query:
                 return [{"id": parent_id, "title": "Python", "score": 0.72}]
             return []
@@ -39,7 +39,7 @@ class TestResolveTopicIdsAutoParent:
         """If no similar topic exists, the new topic should be a root."""
         from services import tools
 
-        def fake_search(query, limit=10, score_threshold=0.3):
+        def fake_search(query, limit=10, min_score=0.3):
             return []
 
         monkeypatch.setattr(db, "search_similar_topics", fake_search)
@@ -56,32 +56,11 @@ class TestResolveTopicIdsAutoParent:
         parents = db.get_topic_parents(new_id)
         assert len(parents) == 0
 
-    def test_no_crash_when_vector_store_unavailable(self, test_db, monkeypatch):
-        """If semantic search raises, auto-creation should still succeed."""
-        from services import tools
-
-        def raise_search(query, limit=10, score_threshold=0.3):
-            raise RuntimeError("Qdrant not available")
-
-        monkeypatch.setattr(db, "search_similar_topics", raise_search)
-
-        topic_ids, created = tools._resolve_topic_ids(
-            {
-                "topic_titles": ["New Topic"],
-            }
-        )
-
-        assert len(created) == 1
-        new_id = created[0][0]
-        assert new_id in topic_ids
-        topic = db.get_topic(new_id)
-        assert topic is not None
-
     def test_skips_exact_title_match(self, test_db, monkeypatch):
         """Semantic search returning the same title should not be used as parent."""
         from services import tools
 
-        def fake_search(query, limit=10, score_threshold=0.3):
+        def fake_search(query, limit=10, min_score=0.3):
             return [{"id": 99, "title": "Python AST", "score": 0.95}]
 
         monkeypatch.setattr(db, "search_similar_topics", fake_search)
@@ -121,7 +100,7 @@ class TestFindCandidateParents:
         """High-similarity shorter titles are accepted as parents."""
         from services import tools
 
-        def fake_search(query, limit=10, score_threshold=0.3):
+        def fake_search(query, limit=10, min_score=0.3):
             return [{"id": 42, "title": "Machine Learning", "score": 0.70}]
 
         monkeypatch.setattr(db, "search_similar_topics", fake_search)
@@ -133,7 +112,7 @@ class TestFindCandidateParents:
         """High-similarity longer titles are rejected as parents."""
         from services import tools
 
-        def fake_search(query, limit=10, score_threshold=0.3):
+        def fake_search(query, limit=10, min_score=0.3):
             return [{"id": 99, "title": "Python AST Visitor Pattern", "score": 0.80}]
 
         monkeypatch.setattr(db, "search_similar_topics", fake_search)
@@ -145,7 +124,7 @@ class TestFindCandidateParents:
         """Substring matches are accepted even below the high-similarity threshold."""
         from services import tools
 
-        def fake_search(query, limit=10, score_threshold=0.3):
+        def fake_search(query, limit=10, min_score=0.3):
             return [{"id": 10, "title": "Python", "score": 0.55}]
 
         monkeypatch.setattr(db, "search_similar_topics", fake_search)
@@ -157,7 +136,7 @@ class TestFindCandidateParents:
         """Low-similarity non-substring candidates are rejected."""
         from services import tools
 
-        def fake_search(query, limit=10, score_threshold=0.3):
+        def fake_search(query, limit=10, min_score=0.3):
             return [{"id": 50, "title": "JavaScript", "score": 0.52}]
 
         monkeypatch.setattr(db, "search_similar_topics", fake_search)

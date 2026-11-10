@@ -5,16 +5,8 @@ from unittest.mock import patch
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-import config
 import db
 from api import app
-
-
-@pytest.fixture(autouse=True)
-def _no_auth():
-    """Disable auth for page-route tests by default."""
-    with patch.object(config, "API_SECRET_KEY", ""):
-        yield
 
 
 @pytest.fixture
@@ -110,13 +102,6 @@ async def test_actions_page_ignores_query_string_without_built_frontend(client, 
         resp = await client.get("/actions?action=assess&source=api&q=rust&time=7d&page=2")
 
     _assert_missing_frontend(resp)
-
-
-@pytest.mark.anyio
-async def test_static_style_not_served_by_fastapi(client):
-    resp = await client.get("/static/style.css")
-
-    assert resp.status_code == 404
 
 
 @pytest.mark.anyio

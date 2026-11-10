@@ -106,10 +106,10 @@ def derive_discord_quiz_delivery(actions: list[dict] | None) -> tuple[dict | Non
     return None, None
 
 
-def execute_skip_quiz_action(concept_id: int, *, user_id: str, source: str) -> dict:
+def execute_skip_quiz_action(concept_id: int, *, source: str) -> dict:
     from services.tools_assess import skip_quiz
 
-    result = skip_quiz(int(concept_id), user_id=user_id, source=source)
+    result = skip_quiz(int(concept_id), source=source)
     if "error" in result:
         return {"error": result["error"]}
 

@@ -2,9 +2,9 @@
 
 import pytest
 
+import config
 from db.preferences import (
     DEFAULT_PERSONA,
-    PERSONAS_DIR,
     get_available_personas,
     get_persona_content,
     set_persona,
@@ -15,14 +15,14 @@ def test_persona_files_exist():
     """All expected persona files exist in data/personas/."""
     expected = ["mentor", "coach", "buddy"]
     for name in expected:
-        path = PERSONAS_DIR / f"{name}.md"
+        path = config.PERSONAS_DIR / f"{name}.md"
         assert path.exists(), f"Missing persona file: {path}"
 
 
 def test_persona_files_under_token_budget():
     """Each persona file should be under ~750 tokens (~3000 chars)."""
     TOKEN_BUDGET = 3000  # chars (~750 tokens, allows detailed behavioral rules)
-    for path in PERSONAS_DIR.glob("*.md"):
+    for path in config.PERSONAS_DIR.glob("*.md"):
         content = path.read_text(encoding="utf-8")
         assert len(content) < TOKEN_BUDGET, (
             f"{path.name} is {len(content)} chars ({len(content) // 4} est. tokens) "

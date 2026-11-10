@@ -99,7 +99,7 @@ def get_active_scheduled_review_reminder() -> dict | None:
 
 
 def set_scheduler_reminder(concept_id: int, question: str) -> None:
-    sent_at = db._now_iso()
+    sent_at = db.now_iso()
     db.upsert_scheduled_review_reminder(
         concept_id,
         question,
@@ -112,7 +112,7 @@ def set_scheduler_reminder(concept_id: int, question: str) -> None:
 def register_interactive_review_delivery(concept_id: int, question: str) -> None:
     """Register a successfully delivered interactive review question."""
     bind_single_quiz_context(concept_id, question=question)
-    sent_at = db._now_iso()
+    sent_at = db.now_iso()
     db.upsert_scheduled_review_reminder(
         concept_id,
         question[:500],
@@ -137,7 +137,7 @@ def update_pending_review_delivery(pending: dict) -> dict:
     pending["sent_at"] = datetime.now().isoformat()
     db.update_scheduled_review_reminder_delivery(
         pending["reminder_count"],
-        last_sent_at=db._parse_datetime(pending["sent_at"]).strftime("%Y-%m-%d %H:%M:%S"),
+        last_sent_at=db.parse_datetime(pending["sent_at"]).strftime("%Y-%m-%d %H:%M:%S"),
     )
     return pending
 
@@ -161,7 +161,7 @@ def decide_scheduler_review_action(*, now: datetime | None = None) -> tuple[str,
         return "send_new", None
 
     sent_at_str = pending.get("last_sent_at") or pending.get("first_sent_at") or ""
-    sent_at = db._parse_datetime(sent_at_str) or now or datetime.now()
+    sent_at = db.parse_datetime(sent_at_str) or now or datetime.now()
     current_time = now or datetime.now()
     cooldown = timedelta(hours=config.REVIEW_NAG_COOLDOWN_HOURS)
     elapsed = current_time - sent_at

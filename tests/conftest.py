@@ -12,13 +12,9 @@ from pathlib import Path
 _SANDBOX = Path(tempfile.mkdtemp(prefix="ino-tests-"))
 os.environ.update(
     {
-        "LEARN_DB_PATH": str(_SANDBOX / "knowledge.db"),
-        "LEARN_CHAT_DB_PATH": str(_SANDBOX / "chat_history.db"),
-        "LEARN_VECTOR_STORE_PATH": str(_SANDBOX / "vectors"),
-        "LEARN_LLM_FAILURE_LOG_DIR": str(_SANDBOX / "llm_failures"),
+        "LEARN_DB_PATH": str(_SANDBOX / "ino.db"),
         "LEARN_BACKUP_DIR": str(_SANDBOX / "backups"),
-        "LEARN_DISABLE_VECTOR_SYNC": "1",
-        "HF_HUB_OFFLINE": "1",
+        "LEARN_BOT_TOKEN": "",
     }
 )
 for _key, _value in {
@@ -33,7 +29,13 @@ from unittest.mock import patch  # noqa: E402
 
 import pytest  # noqa: E402
 
-from db import core  # noqa: E402
+from db import core, vectors  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _no_embedding_model(monkeypatch):
+    """Semantic search is off unless a test installs a fake model."""
+    monkeypatch.setattr(vectors, "_load_model", lambda: None)
 
 
 @pytest.fixture
@@ -43,30 +45,16 @@ def anyio_backend():
 
 @pytest.fixture(scope="session")
 def _db_template(tmp_path_factory):
-    """Initialise the schema once per worker; test_db copies the result."""
-    base = tmp_path_factory.mktemp("db_template")
-    knowledge = base / "knowledge.db"
-    chat = base / "chat_history.db"
-    with (
-        patch.object(core, "KNOWLEDGE_DB", knowledge),
-        patch.object(core, "CHAT_DB", chat),
-        patch("db.core._init_vector_store"),
-    ):
-        core.init_databases()
-    return knowledge, chat
+    path = tmp_path_factory.mktemp("db_template") / "ino.db"
+    with patch.object(core, "DB_PATH", path):
+        core.init_db()
+    return path
 
 
 @pytest.fixture
 def test_db(tmp_path, _db_template):
-    """Fresh, fully migrated databases for one test."""
-    template_knowledge, template_chat = _db_template
-    knowledge = tmp_path / "knowledge.db"
-    chat = tmp_path / "chat_history.db"
-    shutil.copy2(template_knowledge, knowledge)
-    shutil.copy2(template_chat, chat)
-    with (
-        patch.object(core, "KNOWLEDGE_DB", knowledge),
-        patch.object(core, "CHAT_DB", chat),
-        patch("db.core._init_vector_store"),
-    ):
+    """A fresh database for one test."""
+    path = tmp_path / "ino.db"
+    shutil.copy2(_db_template, path)
+    with patch.object(core, "DB_PATH", path):
         yield tmp_path

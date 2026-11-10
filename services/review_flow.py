@@ -279,7 +279,6 @@ async def generate_review_quiz_from_payload(
     *,
     author: str,
     source: str,
-    track_in_progress: bool,
 ) -> ReviewQuizResult:
     """Generate a review quiz message from a review payload.
 
@@ -293,45 +292,38 @@ async def generate_review_quiz_from_payload(
     if concept_id is not None:
         bind_single_quiz_context(concept_id)
 
-    if track_in_progress:
-        db.set_session("review_in_progress", str(concept_id) if concept_id else "1")
-
     set_action_source(source)
 
     p1_result = None
     try:
-        try:
-            if concept_id is not None:
-                p1_result = await generate_quiz_question(concept_id)
-                llm_response = format_quiz_action(p1_result, concept_id)
-            else:
-                raise LLMError("No concept_id in payload", retryable=True)
-        except LLMError:
-            llm_response = await llm_runtime.call_with_fetch_loop(
-                mode="review-check",
-                text=review_text,
-                author=author,
-            )
-
-        final_result = await pipeline.execute_llm_response(review_text, llm_response, "reply")
-        _msg_type, response = process_output(final_result)
-        message = response.strip() if response else "Could not generate a review quiz. Try again?"
         if concept_id is not None:
-            bind_single_quiz_context(concept_id, question=message)
+            p1_result = await generate_quiz_question(concept_id)
+            llm_response = format_quiz_action(p1_result, concept_id)
         else:
-            db.set_session("last_quiz_question", message)
-
-        _prefix, _message, action_data = parse_llm_response(llm_response)
-        raw_choices = []
-        if isinstance(p1_result, dict):
-            raw_choices = p1_result.get("choices") or []
-        choices = [str(choice).strip() for choice in raw_choices if str(choice).strip()]
-        return ReviewQuizResult(
-            concept_id=concept_id,
-            message=message,
-            action_data=action_data,
-            choices=choices,
+            raise LLMError("No concept_id in payload", retryable=True)
+    except LLMError:
+        llm_response = await llm_runtime.call_with_fetch_loop(
+            mode="review-check",
+            text=review_text,
+            author=author,
         )
-    finally:
-        if track_in_progress:
-            db.set_session("review_in_progress", None)
+
+    final_result = await pipeline.execute_llm_response(review_text, llm_response, "reply")
+    _msg_type, response = process_output(final_result)
+    message = response.strip() if response else "Could not generate a review quiz. Try again?"
+    if concept_id is not None:
+        bind_single_quiz_context(concept_id, question=message)
+    else:
+        db.set_session("last_quiz_question", message)
+
+    _prefix, _message, action_data = parse_llm_response(llm_response)
+    raw_choices = []
+    if isinstance(p1_result, dict):
+        raw_choices = p1_result.get("choices") or []
+    choices = [str(choice).strip() for choice in raw_choices if str(choice).strip()]
+    return ReviewQuizResult(
+        concept_id=concept_id,
+        message=message,
+        action_data=action_data,
+        choices=choices,
+    )

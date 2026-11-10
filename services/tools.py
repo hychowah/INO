@@ -400,11 +400,7 @@ def _find_candidate_parents(title: str, score_threshold: float = 0.50, limit: in
     whose title is a broader/shorter term than the new title — avoids
     suggesting peers or children as parents.
     """
-    try:
-        candidates = db.search_similar_topics(title, limit=limit, score_threshold=score_threshold)
-    except Exception:
-        # Vector store unavailable — no auto-parenting, not fatal
-        return []
+    candidates = db.search_similar_topics(title, limit=limit, min_score=score_threshold)
 
     parent_ids = []
     title_lower = title.lower()
@@ -685,32 +681,27 @@ def _handle_fetch_cluster(params: Dict) -> Tuple[str, Any]:
 
     # Try vector-based clustering
     try:
-        if db.VECTORS_AVAILABLE:
-            neighbors = db.find_nearest_concepts(
-                primary_id,
-                limit=limit * 2,
-                score_threshold=0.4,
+        neighbors = db.find_nearest_concepts(primary_id, limit=limit * 2, min_score=0.4)
+
+        if neighbors:
+            # Bias toward due concepts
+            due_concepts = db.get_due_concepts(limit=50)
+            due_ids = {c["id"] for c in due_concepts}
+
+            # Sort: due concepts first, then by similarity
+            neighbors.sort(
+                key=lambda n: (
+                    0 if n["id"] in due_ids else 1,
+                    -n["score"],
+                )
             )
 
-            if neighbors:
-                # Bias toward due concepts
-                due_concepts = db.get_due_concepts(limit=50)
-                due_ids = {c["id"] for c in due_concepts}
-
-                # Sort: due concepts first, then by similarity
-                neighbors.sort(
-                    key=lambda n: (
-                        0 if n["id"] in due_ids else 1,
-                        -n["score"],
-                    )
-                )
-
-                # Take top N
-                for neighbor in neighbors[:limit]:
-                    detail = db.get_concept_detail(neighbor["id"])
-                    if detail:
-                        detail["cluster_similarity"] = neighbor["score"]
-                        cluster_concepts.append(detail)
+            # Take top N
+            for neighbor in neighbors[:limit]:
+                detail = db.get_concept_detail(neighbor["id"])
+                if detail:
+                    detail["cluster_similarity"] = neighbor["score"]
+                    cluster_concepts.append(detail)
     except Exception as e:
         logger.warning(f"[fetch_cluster] Vector search failed: {e}")
 

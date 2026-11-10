@@ -8,7 +8,7 @@ from typing import Any
 import config
 import db
 from services import context as ctx
-from services import state, tools
+from services import tools
 from services.action_contracts import build_action_json_schema
 from services.llm import LLMError, get_provider
 from services.parser import (
@@ -23,26 +23,25 @@ MAX_FETCH_ITERATIONS = 3
 
 
 # Conversation session state (see DEVNOTES.md §2.3)
+_CONVERSATION = "main"
 _conv_sessions: dict[str, tuple[str, datetime]] = {}
 
 
 def reset_conversation_session(provider_factory=None):
     """Force a new conversation session for the current user."""
-    user_id = state.get_current_user()
-    session_state = _conv_sessions.pop(user_id, None)
+    session_state = _conv_sessions.pop(_CONVERSATION, None)
     if session_state:
         session_name, _last_used = session_state
         provider = (provider_factory or get_provider)()
         provider.clear_session(session_name)
-        logger.info("Cleared LLM session: %s user=%s", session_name, user_id)
+        logger.info("Cleared LLM session: %s", session_name)
 
 
 def _get_conv_session() -> tuple[str, bool]:
     """Return a conversation session name, rotating after idle timeout."""
     now = datetime.now()
-    user_id = state.get_current_user()
     timeout = getattr(config, "SESSION_TIMEOUT_MINUTES", 5)
-    existing = _conv_sessions.get(user_id)
+    existing = _conv_sessions.get(_CONVERSATION)
     session_name = existing[0] if existing else None
     last_used = existing[1] if existing else None
     if (
@@ -50,11 +49,11 @@ def _get_conv_session() -> tuple[str, bool]:
         or last_used is None
         or (now - last_used).total_seconds() > timeout * 60
     ):
-        session_name = f"learn_{user_id}_{now.strftime('%H%M%S')}"
-        _conv_sessions[user_id] = (session_name, now)
-        logger.info("New conversation session: %s user=%s", session_name, user_id)
+        session_name = f"learn_{now.strftime('%H%M%S')}"
+        _conv_sessions[_CONVERSATION] = (session_name, now)
+        logger.info("New conversation session: %s", session_name)
         return session_name, True
-    _conv_sessions[user_id] = (session_name, now)
+    _conv_sessions[_CONVERSATION] = (session_name, now)
     return session_name, False
 
 
@@ -320,7 +319,6 @@ async def call_with_fetch_loop(
     mode: str,
     text: str,
     author: str,
-    user_id: str = "default",
     session: str | None = None,
     is_new_session: bool | None = None,
     *,
@@ -330,7 +328,6 @@ async def call_with_fetch_loop(
     make_isolated_session_name: Callable[[str], str] | None = None,
 ) -> str:
     """Main entry point for LLM calls with dependency-injected seams."""
-    del user_id
     extra_context = ""
     call_llm = call_llm or _call_llm
     call_llm_followup = call_llm_followup or _call_llm_followup

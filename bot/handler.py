@@ -42,48 +42,27 @@ def _is_negative(text: str) -> bool:
     return text in _NEGATIVES or text.startswith(("no ", "nah", "skip"))
 
 
-_db_initialized = False
-
-
-def _ensure_db():
-    """Ensure DB is initialized (idempotent)."""
-    global _db_initialized
-    if not _db_initialized:
-        db.init_databases()
-        _db_initialized = True
-
-
 async def _handle_user_message(
-    text: str, author: str, *, user_id: str | None = None
+    text: str, author: str
 ) -> tuple[str, dict | None, dict | None, dict | None]:
     """Core handler: text in → (response, pending_action | None, assess_meta | None,
     quiz_meta | None)."""
-    active_user = user_id or author
-    with state.current_user_scope(active_user):
-        async with state.pipeline_serialized():
-            _ensure_db()
-            state.begin_interactive_turn()
-
-            result = await run_learn_turn(
-                text,
-                author,
-                source="discord",
-                call_with_fetch_loop=llm_runtime.call_with_fetch_loop,
-                parse_response=parse_llm_response,
-                execute_response=pipeline.execute_llm_response,
-                process_output=process_output,
-                on_pending_intercept=lambda display_msg: _record_pending_confirmation(
-                    text, display_msg
-                ),
-            )
-
-            if result.pending_action:
-                action_name = result.pending_action.get("action", "").lower().strip()
-                logger.info(f"Intercepted {action_name} — pending user confirmation")
-                return result.to_discord_result()
-
-            logger.info(f"Completed: '{text[:50]}' → {result.msg_type}")
-            return result.to_discord_result()
+    async with state.pipeline_serialized():
+        state.begin_interactive_turn()
+        result = await run_learn_turn(
+            text,
+            author,
+            source="discord",
+            call_with_fetch_loop=llm_runtime.call_with_fetch_loop,
+            parse_response=parse_llm_response,
+            execute_response=pipeline.execute_llm_response,
+            process_output=process_output,
+            on_pending_intercept=lambda display_msg: _record_pending_confirmation(
+                text, display_msg
+            ),
+        )
+        logger.info(f"Completed: '{text[:50]}' → {result.msg_type}")
+        return result.to_discord_result()
 
 
 def _record_pending_confirmation(text: str, display_msg: str) -> None:

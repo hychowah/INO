@@ -233,8 +233,7 @@ class TestFetchCluster:
         # Create a relation between them
         db.add_relation(c1, c2, relation_type="builds_on")
 
-        # Mock VECTORS_AVAILABLE to False
-        with patch.object(db, "VECTORS_AVAILABLE", False):
+        with patch.object(db, "find_nearest_concepts", return_value=[]):
             msg_type, result = execute_action(
                 "fetch",
                 {

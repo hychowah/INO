@@ -1,14 +1,12 @@
 """Discord slash/hybrid command handlers."""
 
 import asyncio
-import functools
 import logging
 
 import db
 from bot.app import bot
 from bot.auth import authorized_only
 from bot.handler import (
-    _ensure_db,
     _handle_user_message,
     _pending_confirmations,
 )
@@ -77,21 +75,11 @@ async def _send_discord_proposal_blocks(ctx, actions: list[dict] | None) -> None
             await ctx.send(content=content, view=view)
 
 
-def with_ctx_user_scope(func):
-    @functools.wraps(func)
-    async def wrapper(ctx, *args, **kwargs):
-        with state.current_user_scope(state.get_local_user_id()):
-            return await func(ctx, *args, **kwargs)
-
-    return wrapper
-
-
 @bot.hybrid_command(
     name="learn",
     description="AI learning coach — ask questions, get quizzed, track knowledge",
 )
 @authorized_only()
-@with_ctx_user_scope
 async def learn_command(ctx, *, text: str = ""):
     """
     /learn why is stainless steel rust-proof?
@@ -104,9 +92,8 @@ async def learn_command(ctx, *, text: str = ""):
 
     try:
         async with ctx.channel.typing():
-            active_user_id = state.get_local_user_id()
             response, pending_action, assess_meta, quiz_meta = await _handle_user_message(
-                text or "hello", str(ctx.author), user_id=active_user_id
+                text or "hello", str(ctx.author)
             )
 
         if pending_action:
@@ -151,7 +138,6 @@ async def ping_command(ctx):
 
 @bot.hybrid_command(name="sync", description="Sync slash commands")
 @authorized_only()
-@with_ctx_user_scope
 async def sync_command(ctx):
     synced = await bot.tree.sync()
     await ctx.send(f"Synced {len(synced)} command(s).")
@@ -162,7 +148,6 @@ async def sync_command(ctx):
     description="View or switch persona preset (mentor/coach/buddy)",
 )
 @authorized_only()
-@with_ctx_user_scope
 async def persona_command(ctx, *, name: str = ""):
     """
     /persona          — show current persona + available presets
@@ -170,7 +155,6 @@ async def persona_command(ctx, *, name: str = ""):
     /persona coach    — switch to the Coach persona
     /persona buddy    — switch to the Buddy persona
     """
-    _ensure_db()
     current = db.get_persona()
     available = db.get_available_personas()
 
@@ -217,10 +201,8 @@ async def persona_command(ctx, *, name: str = ""):
 
 @bot.hybrid_command(name="due", description="Show concepts due for review")
 @authorized_only()
-@with_ctx_user_scope
 async def due_command(ctx):
     """Show due concepts and review stats without calling the LLM."""
-    _ensure_db()
     stats = db.get_review_stats()
     due = db.get_due_concepts(limit=10)
 
@@ -247,10 +229,8 @@ async def due_command(ctx):
 
 @bot.hybrid_command(name="topics", description="Show your knowledge map")
 @authorized_only()
-@with_ctx_user_scope
 async def topics_command(ctx):
     """Show the topic tree with mastery stats, no LLM call."""
-    _ensure_db()
     from services.tools import _handle_list_topics
 
     msg_type, result = _handle_list_topics({})
@@ -259,10 +239,8 @@ async def topics_command(ctx):
 
 @bot.hybrid_command(name="clear", description="Clear chat history")
 @authorized_only()
-@with_ctx_user_scope
 async def clear_command(ctx):
     """Clear learning agent chat history."""
-    _ensure_db()
     async with state.pipeline_serialized():
         db.clear_chat_history()
     await ctx.send("🗑️ Chat history cleared.")
@@ -273,7 +251,6 @@ async def clear_command(ctx):
     description="Pull your next due review quiz",
 )
 @authorized_only()
-@with_ctx_user_scope
 async def review_command(ctx):
     """Manually trigger a review quiz for the next due concept."""
     is_interaction = ctx.interaction is not None
@@ -323,7 +300,6 @@ async def review_command(ctx):
     description="Run a manual backup of all databases and vector store now",
 )
 @authorized_only()
-@with_ctx_user_scope
 async def backup_command(ctx):
     """Manually trigger a full backup-and-prune cycle."""
     is_interaction = ctx.interaction is not None
@@ -344,7 +320,6 @@ async def backup_command(ctx):
     description="Run taxonomy reorganization — cluster and clean up the topic tree now",
 )
 @authorized_only()
-@with_ctx_user_scope
 async def reorganize_command(ctx):
     """Manually trigger the taxonomy reorganization agent."""
     is_interaction = ctx.interaction is not None
@@ -370,7 +345,6 @@ async def reorganize_command(ctx):
     description="View or update your preferences",
 )
 @authorized_only()
-@with_ctx_user_scope
 async def preference_command(ctx, *, text: str = ""):
     """Show current preferences (no args) or edit them via LLM (with args)."""
     is_interaction = ctx.interaction is not None

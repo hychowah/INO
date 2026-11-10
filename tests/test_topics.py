@@ -167,9 +167,8 @@ class TestAddTopicParentIds:
 class TestTopicCrudAndSearch:
     def test_topic_lifecycle_and_search(self, test_db):
         with (
-            patch("db.topics._vector_upsert"),
-            patch("db.topics._vector_delete"),
-            patch("db.vectors.search_similar_topics", side_effect=RuntimeError("disabled")),
+            patch("db.vectors.index_topic"),
+            patch("db.vectors.search_topics", return_value=[]),
         ):
             topic_id = db.add_topic("Database Systems", "Storage engines and indexing")
 
