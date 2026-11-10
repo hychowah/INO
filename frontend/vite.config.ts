@@ -9,16 +9,9 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
-  preview: {
-    proxy: {},
-  },
   server: {
     port: 5173,
-    proxy: {
-      '/api': 'http://127.0.0.1:8080',
-      '/assets': 'http://127.0.0.1:8080',
-      '/static': 'http://127.0.0.1:8080',
-    }
+    proxy: { '/api': 'http://127.0.0.1:8080' },
   },
   build: {
     outDir: 'dist',

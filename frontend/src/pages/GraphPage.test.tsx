@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GraphPage } from './GraphPage';
+import { GraphExplorerView } from './GraphPage';
 
 vi.mock('react-force-graph-2d', () => ({
   default: React.forwardRef(function MockForceGraph2D(props: { graphData: { nodes: unknown[]; links: unknown[] } }, ref) {
@@ -27,7 +27,7 @@ function jsonResponse(data: Record<string, unknown> | Array<Record<string, unkno
   } as Response);
 }
 
-function renderGraphPage() {
+function renderGraph() {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
@@ -39,7 +39,7 @@ function renderGraphPage() {
   render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <GraphPage />
+        <GraphExplorerView />
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -93,9 +93,8 @@ describe('GraphPage', () => {
     });
 
     const user = userEvent.setup();
-    renderGraphPage();
+    renderGraph();
 
-    expect(await screen.findByRole('heading', { name: 'Graph' })).toBeInTheDocument();
     expect(await screen.findByTestId('force-graph')).toHaveTextContent('4 nodes / 4 links');
 
     await user.selectOptions(screen.getByRole('combobox'), '2');

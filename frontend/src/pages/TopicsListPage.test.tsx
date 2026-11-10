@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { TopicsExplorerView, TopicsListPage } from './TopicsListPage';
+import { TopicsExplorerView } from './TopicsListPage';
 
 function jsonResponse(data: Record<string, unknown> | Array<Record<string, unknown>>) {
   return Promise.resolve({
@@ -24,7 +24,7 @@ function renderTopicsListPage() {
   render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <TopicsListPage />
+        <TopicsExplorerView />
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -42,7 +42,7 @@ function renderTopicsExplorerWithSelection(onSelectTopic: (topicId: number) => v
   render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <TopicsExplorerView showHeader={false} onSelectTopic={onSelectTopic} />
+        <TopicsExplorerView onSelectTopic={onSelectTopic} />
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -96,7 +96,7 @@ describe('TopicsListPage', () => {
     const user = userEvent.setup();
     renderTopicsListPage();
 
-    expect(await screen.findByRole('heading', { name: 'Topics' })).toBeInTheDocument();
+    expect(await screen.findByText('Topic Explorer')).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: 'Systems' })).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: 'Operating Systems' })).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: 'Compiler Design' })).toBeInTheDocument();

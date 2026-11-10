@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { LoadingCard } from '@/components/LoadingCard';
@@ -13,7 +12,6 @@ import type { TopicMapNode } from '../types';
 const STORAGE_KEY = 'learning-react-topics-expanded';
 
 type TopicsExplorerViewProps = {
-  showHeader?: boolean;
   selectedTopicId?: number | null;
   onSelectTopic?: (topicId: number) => void;
 };
@@ -140,7 +138,7 @@ function TopicTreeNode({
   );
 }
 
-export function TopicsExplorerView({ showHeader = true, selectedTopicId, onSelectTopic }: TopicsExplorerViewProps) {
+export function TopicsExplorerView({ selectedTopicId, onSelectTopic }: TopicsExplorerViewProps) {
   const [query, setQuery] = useState('');
   const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
   const topicsQuery = useQuery<TopicMapNode[]>({
@@ -181,15 +179,6 @@ export function TopicsExplorerView({ showHeader = true, selectedTopicId, onSelec
 
   return (
     <section className="space-y-6">
-      {showHeader ? (
-        <div className="flex flex-col gap-3">
-          <Badge className="w-fit">Topic Map</Badge>
-          <div>
-            <h2 className="text-3xl font-semibold tracking-tight text-white">Topics</h2>
-            <p className="mt-2 max-w-3xl text-sm text-slate-400">Browse the topic hierarchy, inspect due counts, and navigate into migrated detail views.</p>
-          </div>
-        </div>
-      ) : null}
 
       {topicsQuery.isPending ? <LoadingCard label="Loading topics…" rows={3} /> : null}
 
@@ -216,9 +205,6 @@ export function TopicsExplorerView({ showHeader = true, selectedTopicId, onSelec
   );
 }
 
-export function TopicsListPage() {
-  return <TopicsExplorerView />;
-}
 
 function TopicsContent({
   topicMap,

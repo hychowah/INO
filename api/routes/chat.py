@@ -1,10 +1,8 @@
 """Chat endpoints — conversational learning pipeline."""
 
-import json
 import logging
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import StreamingResponse
 
 import db
 from api.schemas import ChatActionRequest, ChatRequest, ChatResponse, ConfirmRequest
@@ -13,10 +11,6 @@ from services import chat as chat_service
 logger = logging.getLogger("api")
 
 router = APIRouter()
-
-
-def _sse_event(event: str, data: dict) -> str:
-    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
 @router.get("/api/chat/bootstrap")
@@ -50,32 +44,6 @@ async def chat(req: ChatRequest):
     except Exception as e:
         logger.exception("Chat endpoint error")
         raise HTTPException(status_code=500, detail=str(e))
-
-
-@router.post("/api/chat/stream")
-async def chat_stream(req: ChatRequest):
-    """Stream chat status and the final response envelope over SSE."""
-    if not req.message.strip():
-        raise HTTPException(status_code=400, detail="Message cannot be empty")
-
-    async def event_stream():
-        yield _sse_event("status", {"message": "Waiting for the learning agent..."})
-        try:
-            payload = await chat_service.handle_message(req.message, source="api")
-            yield _sse_event("done", payload)
-        except Exception as e:
-            logger.exception("Chat stream endpoint error")
-            yield _sse_event("error", {"message": str(e)})
-
-    return StreamingResponse(
-        event_stream(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
-    )
 
 
 @router.post(

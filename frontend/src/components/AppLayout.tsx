@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { Link, useInRouterContext } from 'react-router-dom';
-import { isNavItemActive, primaryNavItems, resolveActiveNavItem, resolveBackendHref, resolvePreferredNavHref, utilityNavItems } from '@/lib/navigation';
+import { isNavItemActive, primaryNavItems, resolveActiveNavItem, resolvePreferredNavHref, utilityNavItems } from '@/lib/navigation';
 
 type AppLayoutProps = {
   active: string;
@@ -70,7 +70,7 @@ export function AppLayout({ active, children, activityDrawerOpen = false, onOpen
       }
 
       return (
-        <a key={item.href} href={resolveBackendHref(targetHref)} className={className}>
+        <a key={item.href} href={targetHref} className={className}>
           {content}
         </a>
       );

@@ -1,11 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import { Activity, BookMarked, LayoutDashboard, MessageSquareMore, TrendingUp } from 'lucide-react';
 
-const DEV_SERVER_PORT = '5173';
-const BACKEND_PORT = '8080';
-
-type LocationLike = Pick<Location, 'protocol' | 'hostname' | 'port'>;
-
 export type AppNavItem = {
   label: string;
   href: string;
@@ -13,13 +8,6 @@ export type AppNavItem = {
   description: string;
   matches: string[];
 };
-
-export function resolveBackendHref(path: string, locationLike: LocationLike = window.location) {
-  if (locationLike.port !== DEV_SERVER_PORT) {
-    return path;
-  }
-  return `${locationLike.protocol}//${locationLike.hostname}:${BACKEND_PORT}${path}`;
-}
 
 export function resolvePreferredNavHref(activePath: string, itemHref: string) {
   if (itemHref === '/knowledge') {

@@ -57,10 +57,6 @@ type GraphViewLink = {
   note?: string | null;
 };
 
-type GraphExplorerViewProps = {
-  showHeader?: boolean;
-};
-
 function formatDue(dateStr?: string | null) {
   if (!dateStr) {
     return 'No review scheduled';
@@ -169,7 +165,7 @@ function buildGraphView(data: GraphResponse) {
   return { nodes, links };
 }
 
-export function GraphExplorerView({ showHeader = true }: GraphExplorerViewProps) {
+export function GraphExplorerView() {
   const navigate = useNavigate();
   const graphRef = useRef<any>(null);
   const { ref: containerRef, size } = useElementSize();
@@ -349,15 +345,6 @@ export function GraphExplorerView({ showHeader = true }: GraphExplorerViewProps)
 
   return (
     <section className="space-y-6">
-      {showHeader ? (
-        <div className="flex flex-col gap-3">
-          <Badge className="w-fit">Knowledge Graph</Badge>
-          <div>
-            <h2 className="text-3xl font-semibold tracking-tight text-white">Graph</h2>
-            <p className="mt-2 max-w-3xl text-sm text-slate-400">Explore concept relations, topic membership, and hierarchy inside the migrated React graph surface.</p>
-          </div>
-        </div>
-      ) : null}
 
         {graphQuery.data && graphQuery.data.total_concepts > graphQuery.data.concept_nodes.length ? (
           <Card className="border-amber-400/20 bg-amber-400/10">
@@ -522,9 +509,6 @@ export function GraphExplorerView({ showHeader = true }: GraphExplorerViewProps)
   );
 }
 
-export function GraphPage() {
-  return <GraphExplorerView />;
-}
 
 function LegendRow({ color, label }: { color: string; label: string }) {
   return (

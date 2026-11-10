@@ -74,12 +74,6 @@ class TestChat:
         assert resp.json()["message"] == "Hi there"
 
     @pytest.mark.anyio
-    async def test_stream_sends_status_then_done(self, client):
-        resp = await client.post("/api/chat/stream", json={"message": "/due"})
-        events = [line for line in resp.text.splitlines() if line.startswith("event:")]
-        assert events == ["event: status", "event: done"]
-
-    @pytest.mark.anyio
     async def test_confirm_add_concept_creates_it(self, client):
         topic_id = db.add_topic("Metals")
         action = {

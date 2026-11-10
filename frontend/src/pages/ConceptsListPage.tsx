@@ -1,7 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { LoadingCard } from '@/components/LoadingCard';
@@ -59,7 +58,6 @@ type ConceptsState = {
 };
 
 type ConceptsCatalogViewProps = {
-  showHeader?: boolean;
   selectedConceptId?: number | null;
   onSelectConcept?: (conceptId: number) => void;
 };
@@ -162,7 +160,7 @@ function scoreTone(score: number) {
   return 'bg-rose-400';
 }
 
-export function ConceptsCatalogView({ showHeader = true, selectedConceptId, onSelectConcept }: ConceptsCatalogViewProps) {
+export function ConceptsCatalogView({ selectedConceptId, onSelectConcept }: ConceptsCatalogViewProps) {
   const [state, setState] = useState<ConceptsState>(() => loadState());
   const [pendingDelete, setPendingDelete] = useState<ConceptListItem | null>(null);
   const deferredSearch = useDeferredValue(state.search.trim());
@@ -248,15 +246,6 @@ export function ConceptsCatalogView({ showHeader = true, selectedConceptId, onSe
   return (
     <>
       <section className="space-y-6">
-        {showHeader ? (
-          <div className="flex flex-col gap-3">
-            <Badge className="w-fit">Knowledge Base</Badge>
-            <div>
-              <h2 className="text-3xl font-semibold tracking-tight text-white">Concepts</h2>
-              <p className="mt-2 max-w-3xl text-sm text-slate-400">Search, filter, sort, and prune concepts without leaving the migrated React surface.</p>
-            </div>
-          </div>
-        ) : null}
 
         <Card>
           <CardHeader>
@@ -370,9 +359,6 @@ export function ConceptsCatalogView({ showHeader = true, selectedConceptId, onSe
   );
 }
 
-export function ConceptsListPage() {
-  return <ConceptsCatalogView />;
-}
 
 function ConceptsTable({
   data,

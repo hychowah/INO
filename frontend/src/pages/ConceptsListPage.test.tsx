@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ConceptsCatalogView, ConceptsListPage } from './ConceptsListPage';
+import { ConceptsCatalogView } from './ConceptsListPage';
 
 function jsonResponse(data: Record<string, unknown> | Array<Record<string, unknown>>) {
   return Promise.resolve({
@@ -24,7 +24,7 @@ function renderConceptsPage() {
   render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <ConceptsListPage />
+        <ConceptsCatalogView />
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -42,7 +42,7 @@ function renderConceptsCatalogWithSelection(onSelectConcept: (conceptId: number)
   render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <ConceptsCatalogView showHeader={false} onSelectConcept={onSelectConcept} />
+        <ConceptsCatalogView onSelectConcept={onSelectConcept} />
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -121,7 +121,7 @@ describe('ConceptsListPage', () => {
     const user = userEvent.setup();
     renderConceptsPage();
 
-    expect(await screen.findByRole('heading', { name: 'Concepts' })).toBeInTheDocument();
+    expect(await screen.findByText('Catalog')).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: 'Borrow Checker' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Systems' }));

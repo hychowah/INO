@@ -141,7 +141,6 @@ export function KnowledgePage() {
             isDesktop={isDesktop}
             primary={
               <TopicsExplorerView
-                showHeader={false}
                 selectedTopicId={selectedTopicId}
                 onSelectTopic={setSelectedTopicId}
               />
@@ -149,7 +148,6 @@ export function KnowledgePage() {
             detail={selectedTopicId ? (
               <TopicDetailView
                 topicId={selectedTopicId}
-                showHeader={false}
                 embedded
                 onSelectTopic={setSelectedTopicId}
               />
@@ -169,7 +167,6 @@ export function KnowledgePage() {
             isDesktop={isDesktop}
             primary={
               <ConceptsCatalogView
-                showHeader={false}
                 selectedConceptId={selectedConceptId}
                 onSelectConcept={setSelectedConceptId}
               />
@@ -177,7 +174,6 @@ export function KnowledgePage() {
             detail={selectedConceptId ? (
               <ConceptDetailView
                 conceptId={selectedConceptId}
-                showHeader={false}
                 embedded
                 onSelectConcept={setSelectedConceptId}
               />
@@ -194,7 +190,7 @@ export function KnowledgePage() {
         <TabsContent value="graph" className="min-h-0">
           {currentTab === 'graph' ? (
             <Suspense fallback={<GraphTabFallback />}>
-              <GraphExplorerView showHeader={false} />
+              <GraphExplorerView />
             </Suspense>
           ) : null}
         </TabsContent>

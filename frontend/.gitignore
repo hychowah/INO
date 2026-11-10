@@ -1,0 +1,7 @@
+node_modules/
+dist/
+*.tsbuildinfo
+vite.config.d.ts
+vitest.config.d.ts
+test-results/
+playwright-report/

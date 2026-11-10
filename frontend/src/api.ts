@@ -21,31 +21,6 @@ import type {
   TopicMapNode,
 } from './types';
 
-const API_USER_STORAGE_KEY = 'learning-agent.user-id';
-const API_USER_HEADER = 'X-Learning-User';
-
-function getApiUserId(): string | null {
-  if (typeof window === 'undefined') {
-    return null;
-  }
-  try {
-    const value = window.localStorage.getItem(API_USER_STORAGE_KEY);
-    const trimmed = value?.trim();
-    return trimmed || null;
-  } catch {
-    return null;
-  }
-}
-
-function buildHeaders(extra: Record<string, string> = {}): Record<string, string> {
-  const headers = { ...extra };
-  const userId = getApiUserId();
-  if (userId) {
-    headers[API_USER_HEADER] = userId;
-  }
-  return headers;
-}
-
 async function parseJson<T>(response: Response): Promise<T> {
   const data = (await response.json()) as T;
   if (!response.ok) {
@@ -58,11 +33,7 @@ async function parseJson<T>(response: Response): Promise<T> {
 }
 
 async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(path, {
-    headers: buildHeaders({
-      'X-Requested-With': 'fetch'
-    })
-  });
+  const response = await fetch(path);
   return parseJson<T>(response);
 }
 
@@ -73,115 +44,10 @@ export async function fetchBootstrap(): Promise<ChatBootstrap> {
 async function postJson<T>(path: string, payload: object): Promise<T> {
   const response = await fetch(path, {
     method: 'POST',
-    headers: buildHeaders({
-      'Content-Type': 'application/json',
-      'X-Requested-With': 'fetch'
-    }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   });
   return parseJson<T>(response);
-}
-
-function parseSseBlock(block: string): { event: string; data: unknown } | null {
-  const lines = block.split('\n');
-  let event = 'message';
-  const dataLines: string[] = [];
-
-  for (const rawLine of lines) {
-    const line = rawLine.trimEnd();
-    if (!line) {
-      continue;
-    }
-    if (line.startsWith('event:')) {
-      event = line.slice(6).trim();
-      continue;
-    }
-    if (line.startsWith('data:')) {
-      dataLines.push(line.slice(5).trimStart());
-    }
-  }
-
-  if (!dataLines.length) {
-    return null;
-  }
-
-  return {
-    event,
-    data: JSON.parse(dataLines.join('\n')),
-  };
-}
-
-export async function streamChat(
-  message: string,
-  handlers?: { onStatus?: (message: string) => void }
-): Promise<ChatEnvelope> {
-  const response = await fetch('/api/chat/stream', {
-    method: 'POST',
-    headers: buildHeaders({
-      'Accept': 'text/event-stream',
-      'Content-Type': 'application/json',
-      'X-Requested-With': 'fetch'
-    }),
-    body: JSON.stringify({ message })
-  });
-
-  if (!response.ok || !response.body) {
-    return parseJson<ChatEnvelope>(response);
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let finalPayload: ChatEnvelope | null = null;
-
-  function consumeBufferedEvents() {
-    const normalized = buffer.replace(/\r\n/g, '\n');
-    let nextBuffer = normalized;
-
-    while (true) {
-      const boundary = nextBuffer.indexOf('\n\n');
-      if (boundary === -1) {
-        break;
-      }
-
-      const block = nextBuffer.slice(0, boundary);
-      nextBuffer = nextBuffer.slice(boundary + 2);
-      const parsed = parseSseBlock(block);
-      if (!parsed) {
-        continue;
-      }
-
-      if (parsed.event === 'status') {
-        handlers?.onStatus?.(String((parsed.data as { message?: string }).message || ''));
-        continue;
-      }
-
-      if (parsed.event === 'error') {
-        throw new Error(String((parsed.data as { message?: string }).message || 'Stream request failed'));
-      }
-
-      if (parsed.event === 'done') {
-        finalPayload = parsed.data as ChatEnvelope;
-      }
-    }
-
-    buffer = nextBuffer;
-  }
-
-  while (true) {
-    const { value, done } = await reader.read();
-    buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
-    consumeBufferedEvents();
-    if (done) {
-      break;
-    }
-  }
-
-  if (!finalPayload) {
-    throw new Error('Stream ended before a final response was received');
-  }
-
-  return finalPayload;
 }
 
 export function sendChat(message: string): Promise<ChatEnvelope> {
@@ -291,12 +157,7 @@ export function fetchConcepts(params: {
 }
 
 export async function deleteConcept(conceptId: number): Promise<{ message: string }> {
-  const response = await fetch(`/api/concepts/${conceptId}`, {
-    method: 'DELETE',
-    headers: buildHeaders({
-      'X-Requested-With': 'fetch',
-    }),
-  });
+  const response = await fetch(`/api/concepts/${conceptId}`, { method: 'DELETE' });
   return parseJson<{ message: string }>(response);
 }
 
