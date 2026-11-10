@@ -1,0 +1,12 @@
+{
+  "id": "56c1f01258a9",
+  "created_at": "2026-11-10T22:21:34",
+  "stage": "retry",
+  "session": null,
+  "errors": [
+    "machine artifact in user-visible message"
+  ],
+  "original_text_snippet": "model_validate?",
+  "raw_length": 89,
+  "raw": "The user is answering the quiz.\n``json\n{\"action\": \"assess\", \"params\": {\"concept_id\": 1}, "
+}

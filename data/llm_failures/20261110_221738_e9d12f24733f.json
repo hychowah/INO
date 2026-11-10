@@ -1,0 +1,12 @@
+{
+  "id": "e9d12f24733f",
+  "created_at": "2026-11-10T22:17:38",
+  "stage": "initial",
+  "session": "learn_test",
+  "errors": [
+    "machine artifact in user-visible message"
+  ],
+  "original_text_snippet": "model_validate?",
+  "raw_length": 40,
+  "raw": "<think>I should expose reasoning</think>"
+}

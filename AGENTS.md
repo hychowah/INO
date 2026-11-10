@@ -1,31 +1,33 @@
-# AGENTS.md — Learning Agent System Prompt
+# Notes for coding agents
 
-<!-- DEV NOTE: This file is the TABLE OF CONTENTS. Full instructions are assembled
-     from data/skills/ at runtime by services/context.py. Edit the source files there.
-     Copilot/coding assistants: read docs/DEVNOTES.md before editing code.
-     Runtime LLM instructions belong in data/skills/*.md, not this file. -->
+Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first; it describes the runtime, the
+chat turn, the review lifecycle and the design decisions.
 
-This file is the entry point for the runtime LLM system prompt.
+## Commands
 
-Instructions are split into modular skill files loaded per-mode:
+```bash
+python main.py               # run everything (needs LEARN_LLM_* in .env)
+python -m pytest             # backend tests; offline, no API key needed
+ruff check . && ruff format --check .
+cd frontend && npm run test  # vitest; `npx tsc -b` to typecheck
+```
 
-| Skill file | Loaded for | Contents |
-|---|---|---|
-| `data/skills/core.md` | All modes | Role, philosophy, response format, universal actions, rules |
-| `data/skills/quiz.md` | Interactive, Review | Quiz/assess actions, scoring rubric, adaptive quiz evolution |
-| `data/skills/knowledge.md` | Interactive, Maintenance | Topic/concept CRUD, casual Q&A, overlap detection |
-| `data/skills/maintenance.md` | Maintenance only | Maintenance mode behavioral rules |
-| `data/skills/taxonomy.md` | Taxonomy, /reorganize | Topic tree restructuring, grouping rules, rename criteria, suppression |
-| `data/skills/preferences.md` | preference-edit (/preference text mode) | Isolated fenced-output editor — apply requested change and return full updated preferences file |
-| `data/skills/quiz_generator.md` | Scheduled quiz P1 only | Question generation instructions for the reasoning model; Prompt 1 also receives Active Persona + User Preferences and returns structured JSON including `formatted_question` (not loaded via SKILL_SETS) |
+## Conventions
 
-**Skill sets by mode:**
-- **interactive** (COMMAND/REPLY): core + quiz + knowledge
-- **review** (REVIEW-CHECK): core + quiz
-- **maintenance** (MAINTENANCE): core + maintenance + knowledge
-- **taxonomy** (TAXONOMY-MODE, /reorganize): taxonomy
-- **preference-edit** (/preference text edit path): preferences only
-
-Scheduled quiz delivery no longer uses an LLM packaging stage. `format_quiz_action()` deterministically turns the P1 output into the final delivery text.
-
-See `docs/index.md` for the full knowledge base map.
+- **Behaviour vs. code.** How the tutor talks, grades and writes questions lives in the
+  prompts in `data/skills/`. What it is able to do is the tool list in
+  `services/tools.py`. Change prompts for judgement, tools for capabilities.
+- **New tool:** add a Pydantic argument model and a handler, register it in `TOOLS`, and
+  add it to `CHAT_TOOLS` and/or `TAXONOMY_TOOLS`. Raise `ToolError` for refusals the model
+  should see. Do not add a tool that changes what the learner is quizzed on without a
+  confirmation step.
+- **Database:** edit `db/schema.sql` and, for existing installs, add the change to
+  `scripts/upgrade_db.py` or a migration in `db/core.init_db` keyed on `PRAGMA user_version`.
+  Access goes through `db/` functions re-exported from `db/__init__.py`.
+- **One payload shape** for every surface (see `services/chat.payload`). The web UI and
+  Discord both render it; keep them in step when adding a UI block type.
+- **Tests:** `tests/conftest.py` sandboxes all paths and provides `test_db` and
+  `fake_llm` (scripted replies via `text_reply`, `tool_reply`, `generated_question`).
+  Test behaviour through public functions; no network in tests.
+- Python 3.11+, ruff with line length 100. Keep modules small and avoid wrappers that
+  only forward calls.

@@ -45,12 +45,7 @@ LLM_MODEL = _env("LLM_MODEL")
 LLM_THINKING = _env("LLM_THINKING")  # "enabled" | "disabled" | unset = model default
 LLM_TEMPERATURE = float(_env("LLM_TEMPERATURE")) if _env("LLM_TEMPERATURE") else None
 LLM_MAX_TOKENS = int(_env("LLM_MAX_TOKENS", "4096"))
-LLM_MAX_HISTORY_TOKENS = 40000
-LLM_OUTPUT_MODE = (_env("LLM_OUTPUT_MODE", "auto") or "auto").lower()
-LLM_FAILURE_LOG_DIR = DATA_DIR / "llm_failures"
-LLM_LOG_FAILURE_RAW = True
-COMMAND_TIMEOUT = 120
-SESSION_TIMEOUT_MINUTES = 15
+COMMAND_TIMEOUT = 120  # seconds per LLM request
 
 # Optional separate model for quiz question generation; falls back to the main model.
 REASONING_LLM_BASE_URL = _env("REASONING_LLM_BASE_URL")
@@ -59,21 +54,20 @@ REASONING_LLM_MODEL = _env("REASONING_LLM_MODEL")
 REASONING_LLM_THINKING = _env("REASONING_LLM_THINKING")
 
 # --- Semantic search ---------------------------------------------------------
-# Small multilingual model (English and Chinese notes); the thresholds below assume it.
+# Small multilingual model (English and Chinese notes); search thresholds assume it.
 EMBEDDING_MODEL = _env(
     "EMBEDDING_MODEL", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 )
 MODEL_CACHE_DIR = DATA_DIR / "models"
-SIMILARITY_THRESHOLD_RELATION = 0.5
 
 # --- Spaced repetition and scheduling ----------------------------------------
 # interval_days = exp(mastery * SR_INTERVAL_EXPONENT): mastery 50 -> ~43 days.
 SR_INTERVAL_EXPONENT = 0.075
 REVIEW_CHECK_INTERVAL_MINUTES = 15
+SESSION_TIMEOUT_MINUTES = 15  # no scheduled review while the learner chatted this recently
 REVIEW_NAG_COOLDOWN_HOURS = 2
 REVIEW_REMINDER_MAX = 3
 QUIET_HOURS = (23, 7)  # local time: no review messages from 23:00 to 07:00
-QUIZ_STALENESS_TIMEOUT_MINUTES = 15
 TAXONOMY_INTERVAL_HOURS = 168
 BACKUP_INTERVAL_HOURS = 24
 BACKUP_RETENTION_DAYS = 14

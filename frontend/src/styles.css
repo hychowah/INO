@@ -54,10 +54,27 @@
     min-height: 100vh;
   }
 
-  .chat-pre {
-    white-space: pre-wrap;
-    font: inherit;
-    margin: 0;
+  .chat-markdown ul { list-style: disc; padding-left: 1.25rem; }
+  .chat-markdown ol { list-style: decimal; padding-left: 1.25rem; }
+  .chat-markdown li + li { margin-top: 0.25rem; }
+  .chat-markdown h1, .chat-markdown h2, .chat-markdown h3 { font-weight: 600; }
+  .chat-markdown a { text-decoration: underline; color: rgb(125 211 252); }
+  .chat-markdown code { font-family: ui-monospace, monospace; font-size: 0.9em; }
+  .chat-markdown :not(pre) > code {
+    border-radius: 0.375rem;
+    background: rgb(2 6 23 / 0.8);
+    padding: 0.1rem 0.35rem;
+  }
+  .chat-markdown pre {
+    overflow-x: auto;
+    border-radius: 0.75rem;
+    background: rgb(2 6 23 / 0.8);
+    padding: 0.75rem 1rem;
+  }
+  .chat-markdown table { border-collapse: collapse; }
+  .chat-markdown th, .chat-markdown td {
+    border: 1px solid rgb(255 255 255 / 0.1);
+    padding: 0.25rem 0.5rem;
   }
 
   .app-scrollbar {

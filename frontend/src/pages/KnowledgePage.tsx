@@ -119,7 +119,6 @@ export function KnowledgePage() {
         aside={
           <>
             <Badge variant="outline">Topics + concepts + graph</Badge>
-            <Badge variant="muted">Canonical routes only</Badge>
           </>
         }
       />

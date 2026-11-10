@@ -77,11 +77,10 @@ export function DashboardPage() {
       <PageIntro
         eyebrow="Overview"
         title="Dashboard"
-        description="A compact operational view of due work, knowledge coverage, and recent movement across the learning system."
+        description="What is due, how your knowledge is organised, and what changed recently."
         aside={
           <>
             <Badge variant="outline">Due + activity</Badge>
-            <Badge variant="muted">Desktop panel layout</Badge>
           </>
         }
       />

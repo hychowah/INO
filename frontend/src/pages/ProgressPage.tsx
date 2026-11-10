@@ -97,7 +97,6 @@ export function ProgressPage() {
           aside={
             <>
               <Badge variant="outline">Reviews + forecast</Badge>
-              <Badge variant="muted">Canonical routes only</Badge>
             </>
           }
         />

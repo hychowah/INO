@@ -1,156 +1,126 @@
-# Learning Agent
+# INO
 
-A personal AI tutor that remembers what you've learned, quizzes you at the right time, and adapts to how well you know each concept.
+A personal AI tutor that remembers what you have learned, asks you review questions
+when you are about to forget, and adapts each question to how well you know the topic.
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
+![The INO chat: a review question with quiz buttons](docs/images/chat.png)
 
 ## What it does
 
-You chat with it naturally — ask it to explain something, have it quiz you, or just explore a topic. It builds a knowledge base from your conversations, schedules review reminders when you're likely to forget, and scores your recall to decide when each concept needs another look.
+- **Answers questions and keeps what matters.** Ask anything; the tutor answers, and
+  offers to track the subject as a concept or topic. You confirm before anything is added.
+- **Writes a fresh question every review.** Questions are generated for your current
+  level and rotate between recall, mechanism, comparison, application and synthesis, often
+  connecting a concept to related ones you have already studied.
+- **Grades free-text answers.** Your answer is scored 0-5. A wrong answer to a question
+  above your level costs nothing, so the tutor can safely probe. Your score sets when you
+  see the concept next.
+- **Keeps notes on you.** For every concept the tutor maintains a note: what you confuse,
+  how you explain it, what to ask next time. The next question reads it.
+- **Organises itself.** Concepts live in a topic hierarchy. A weekly job tidies the tree;
+  renames and deletions wait for your approval.
+- **Finds related ideas across languages.** Semantic search runs on a small local
+  multilingual model, so a Chinese query finds an English concept.
+- **Reaches you on Discord.** Optional: due reviews arrive as DMs with buttons, and you
+  can chat from your phone. The web UI shows a dashboard, a knowledge explorer with a
+  graph view, review history and a forecast.
 
-## Features
+![The INO dashboard](docs/images/dashboard.png)
 
-- **Spaced repetition** — Automatically schedules review quizzes based on how well you know each concept; stronger recall earns longer gaps before the next review
-- **Smart quiz generation** — Generates quiz questions tailored to what you've been learning, including multi-concept questions that connect related ideas
-- **Quiz skip button** — After a couple of reviews, a question you're confident about shows an "I know this" button so you don't have to type out the answer every time
-- **Scheduled review reminders** — Sends you a review quiz automatically when a concept is due, with quiet hours and cooldown so it isn't disruptive
-- **Knowledge graph** — Organizes everything you've learned into topics and concepts, browsable in a visual graph
-- **Self-adapting notes** — The AI maintains its own running notes per concept, improving how it explains and quizzes you over time
-- **Editable preferences** — `/preference` lets you read or update how the AI behaves; changes go through an explicit confirm/reject step before applying
-- **Personas** — Switch between Buddy, Coach, and Mentor communication styles
-- **Automatic backups** — Daily snapshots of your knowledge base; `/backup` triggers one on demand
-- **Multiple interfaces** — Discord bot, browser UI, and a REST API all share the same knowledge base
+## How it works
 
-## Interfaces
+```mermaid
+flowchart LR
+    web[Web UI] --> api
+    discord[Discord bot] --> chat
+    subgraph app [One Python process]
+        api[FastAPI] --> chat[chat]
+        sched[scheduler] --> quiz
+        chat --> agent[agent: tool-calling loop]
+        agent --> tools[19 typed tools]
+        tools --> quiz[quiz: generate, grade, skip]
+    end
+    agent <--> llm[(Any OpenAI-compatible LLM)]
+    quiz <--> llm
+    tools --> sqlite[(SQLite + embeddings)]
+```
 
-**Discord bot** — Chat directly in a DM or server channel. Use slash commands like `/review`, `/backup`, `/preference`, and `/reorganize`. The bot also delivers scheduled review reminders.
+Each message goes to an LLM with a set of typed tools (search, read a concept, propose a
+concept, start a quiz, grade an answer, ...). The model calls tools until it can answer;
+the tools are the only way it can change anything. Review questions come from a separate
+generator prompt that sees the concept's history, your notes and related concepts, and
+returns validated JSON. Everything is stored in one SQLite file. See
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design.
 
-**Browser UI** — Open `http://localhost:8080` after starting `api.py`. Includes a chat panel, knowledge browser, concept/topic detail views, a knowledge graph, and a progress/forecast view.
+**Stack:** Python 3.11+, FastAPI, discord.py, OpenAI SDK (any compatible provider;
+developed against DeepSeek), Pydantic, SQLite, fastembed (ONNX), React + TypeScript +
+Vite + Tailwind.
 
-**REST API** — The same backend is available as a REST API on port 8080 for programmatic access. See [docs/API.md](docs/API.md).
-
-## Quick Start
+## Quick start
 
 ```bash
-git clone https://github.com/hychowah/INO.git
-cd INO
-python -m venv venv
-
-# Activate virtual environment
-source venv/bin/activate          # Linux / macOS
-venv\Scripts\activate             # Windows (cmd)
-.\venv\Scripts\Activate.ps1       # Windows (PowerShell)
-
+git clone https://github.com/hychowah/INO.git && cd INO
+python -m venv venv && source venv/bin/activate      # Windows: venv\Scripts\activate
 pip install -r requirements.txt
-
-cp .env.example .env              # Windows: copy .env.example .env
+cp .env.example .env                                  # then set the three LLM settings
+cd frontend && npm ci && npm run build && cd ..       # build the web UI (Node 20+)
+python main.py                                        # http://127.0.0.1:8080
 ```
 
-> **Note:** `sentence-transformers` pulls in PyTorch (~2 GB). For a CPU-only install, run `pip install torch --index-url https://download.pytorch.org/whl/cpu` before `pip install -r requirements.txt`.
+The first start downloads the embedding model (about 220 MB) into `data/models/`.
 
-Edit `.env` with at minimum:
+### Discord (optional)
 
-```dotenv
-LEARN_LLM_BASE_URL=https://api.x.ai/v1    # any OpenAI-compatible endpoint
-LEARN_LLM_API_KEY=your_api_key_here
-LEARN_LLM_MODEL=grok-3
-LEARN_BOT_TOKEN=your_discord_bot_token     # Discord bot only
-LEARN_AUTHORIZED_USER_ID=your_discord_user_id
-```
+1. Create an application at the [Discord Developer Portal](https://discord.com/developers/applications),
+   add a bot, and enable **Message Content Intent**.
+2. Invite it with the `bot` and `applications.commands` scopes.
+3. Set `LEARN_BOT_TOKEN` and `LEARN_AUTHORIZED_USER_ID` (your user id; enable Developer
+   Mode, then right-click your name and choose Copy User ID).
 
-Then run:
-
-```bash
-python bot.py      # Discord bot
-python api.py      # Browser UI + REST API at http://localhost:8080
-make dev-all       # Both together, plus the Vite dev server
-```
-
-For the full setup walkthrough (frontend build, Node.js dependencies, `.env` reference): see [docs/SETUP.md](docs/SETUP.md).
-
-## Discord Bot Setup
-
-1. Create a new application at the [Discord Developer Portal](https://discord.com/developers/applications)
-2. Go to **Bot** → **Privileged Gateway Intents** → enable **Message Content Intent**
-3. Copy the bot token → set as `LEARN_BOT_TOKEN` in `.env`
-4. Go to **OAuth2** → **URL Generator** → select `bot` scope with permissions: `Send Messages`, `Read Message History`
-5. Open the generated URL to invite the bot to your server
-6. Find your Discord User ID: enable **Developer Mode** in Discord Settings → Advanced, then right-click your username → **Copy User ID** → set as `LEARN_AUTHORIZED_USER_ID`
+The bot starts with `main.py` whenever a token is set. Only the authorized user can use it.
 
 ## Configuration
 
-All settings are environment variables in `.env`. The required ones are:
+All settings are environment variables (or `.env`); see [.env.example](.env.example).
 
 | Variable | Purpose |
-|----------|---------|
-| `LEARN_LLM_BASE_URL` | Your LLM provider endpoint (any OpenAI-compatible URL) |
-| `LEARN_LLM_API_KEY` | LLM API key |
-| `LEARN_LLM_MODEL` | Model name (e.g. `grok-3`, `deepseek-chat`) |
-| `LEARN_BOT_TOKEN` | Discord bot token (Discord bot only) |
-| `LEARN_AUTHORIZED_USER_ID` | Your Discord user ID (Discord bot only) |
+|---|---|
+| `LEARN_LLM_BASE_URL`, `LEARN_LLM_API_KEY`, `LEARN_LLM_MODEL` | Required. Any OpenAI-compatible chat endpoint with tool calling |
+| `LEARN_LLM_THINKING` | `enabled` / `disabled` for models with a thinking mode. With DeepSeek, keep the chat model on `disabled` |
+| `LEARN_REASONING_LLM_*` | Optional separate model for writing review questions |
+| `LEARN_BOT_TOKEN`, `LEARN_AUTHORIZED_USER_ID` | Optional Discord bot |
+| `LEARN_API_HOST`, `LEARN_API_PORT` | Web server, default `127.0.0.1:8080`. There is no login, so only bind wider behind something that controls access, such as Tailscale |
+| `LEARN_DB_PATH`, `LEARN_BACKUP_DIR` | Storage locations (default `data/ino.db`, `backups/`) |
+| `LEARN_EMBEDDING_MODEL` | Any fastembed text model |
 
-For the full list of optional settings (review timing, backup retention, quiet hours, vector search tuning, etc.): see [docs/SETUP.md](docs/SETUP.md) or [.env.example](.env.example).
+Review timing, quiet hours (23:00-07:00) and backup retention are constants in
+[config.py](config.py).
 
-## Testing
+### Upgrading an older install
 
-```bash
-make test
-```
-
-See [docs/SETUP.md](docs/SETUP.md) for frontend and end-to-end test instructions.
-
-## Documentation
-
-| Doc | Contents |
-|-----|---------|
-| [docs/SETUP.md](docs/SETUP.md) | Full install guide, all config variables, frontend build |
-| [docs/API.md](docs/API.md) | Discord commands and REST API reference |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System design, data flow, and module map |
-| [CHANGELOG.md](CHANGELOG.md) | Release history |
-
-`make test` injects safe defaults for `LEARN_LLM_PROVIDER` and `LEARN_AUTHORIZED_USER_ID` if your shell does not already provide them.
-
-## Admin Script
-
-For full taxonomy reconstruction planning, use the shadow-copy rebuild script:
+Versions before November 2026 stored data in `knowledge.db` and `chat_history.db`. Copy
+them into the new single file once (the old files are only read):
 
 ```bash
-python scripts/taxonomy_shadow_rebuild.py
+python scripts/upgrade_db.py --knowledge path/to/knowledge.db --chat path/to/chat_history.db
 ```
 
-The script runs taxonomy mode against temporary copies of `knowledge.db`, `chat_history.db`, and the vector store, shows the recorded safe actions plus approval-gated follow-ups, then asks whether to replay only the safe actions against live data. The backup is taken inside the apply phase immediately before the first live write.
+## Development
 
-By default the script uses a more aggressive reconstruction directive than the normal weekly taxonomy run. Use `--conservative` to fall back to the standard taxonomy preamble.
+```bash
+pip install -r requirements-dev.txt
+make test        # pytest, no network or API key needed
+make lint        # ruff
+make test-ui     # vitest (frontend)
+make dev-ui      # Vite dev server on :5173, proxying /api to main.py on :8080
+```
 
-Each run also exports readable topic-tree snapshots to `backups/taxonomy_shadow_rebuild/` as markdown by default:
+The tutor's behaviour lives in Markdown prompts under [data/skills/](data/skills/) and the
+tone presets under [data/personas/](data/personas/).
 
-- `live_before_latest.md` and a timestamped archive copy
-- `preview_after_latest.md` and a timestamped archive copy
-- `live_after_latest.md` and a timestamped archive copy after a successful apply
+## License
 
-Useful options:
-
-- `--yes` — skip the interactive apply confirmation
-- `--max-actions N` — change the preview action budget (default: 75)
-- `--structure-format txt` — export plain-text snapshots instead of markdown
-- `--structure-dir PATH` — write structure snapshots to a different directory
-
-Requirements:
-
-- Stop the bot and API first. The project uses embedded Qdrant and SQLite files, so concurrent live processes can cause file locks or invalidate the preview baseline.
-- Preview and apply run as separate fresh processes on purpose; the preview result is not a free-form fresh rerun.
-- Apply aborts if the live taxonomy no longer matches the preview baseline.
-- Approval-gated actions (`update_topic`, `unlink_topics`, `delete_topic`, `unlink_concept`, `update_concept`) are printed as manual follow-up only and are never auto-applied by the script.
-- Restore remains manual from the backup snapshot if replay diverges or you want to roll back.
-
-For the full operator workflow, examples, rollback steps, and Windows/OneDrive troubleshooting, see [docs/TAXONOMY_REBUILD.md](docs/TAXONOMY_REBUILD.md).
-
-
-## Documentation
-
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Architecture diagrams, data flows, schema, module map
-- [CODING.md](CODING.md) — Development guide, conventions, async/sync patterns
-- [docs/DEVNOTES.md](docs/DEVNOTES.md) — Bug stories with root causes, multi-layer fixes, and design rationale
-- [docs/TAXONOMY_REBUILD.md](docs/TAXONOMY_REBUILD.md) — Manual trigger guide for taxonomy preview/apply runs
-
+[MIT](LICENSE)

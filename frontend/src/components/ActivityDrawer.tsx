@@ -1,5 +1,4 @@
 import { Activity, X } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -30,7 +29,6 @@ export function ActivityDrawer({ open, onOpenChange }: ActivityDrawerProps) {
             </div>
 
             <div className="flex items-center gap-2">
-              <Badge variant="outline">Utility drawer</Badge>
               <DialogClose asChild>
                 <Button type="button" variant="secondary" size="sm">
                   <X className="h-4 w-4" />

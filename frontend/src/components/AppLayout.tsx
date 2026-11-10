@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { ArrowUpRight, Search, Sparkles } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { Link, useInRouterContext } from 'react-router-dom';
@@ -84,18 +83,14 @@ export function AppLayout({ active, children, activityDrawerOpen = false, onOpen
           <div className="space-y-4 px-2 pb-4">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <div className="text-[11px] uppercase tracking-[0.32em] text-muted-foreground">Learning Agent</div>
-                <h1 className="mt-2 text-xl font-semibold tracking-tight text-foreground">Operations Console</h1>
+                <div className="text-[11px] uppercase tracking-[0.32em] text-muted-foreground">INO</div>
+                <h1 className="mt-2 text-xl font-semibold tracking-tight text-foreground">Learning tutor</h1>
               </div>
               <span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-primary/15 bg-primary/10 text-primary">
                 <Sparkles className="h-5 w-5" />
               </span>
             </div>
-            <p className="text-sm leading-6 text-muted-foreground">Desktop-first shell for knowledge work, review flow, and agent interaction.</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge>Viewport locked</Badge>
-              <Badge variant="outline">Hybrid scroll model</Badge>
-            </div>
+            <p className="text-sm leading-6 text-muted-foreground">Ask, review, and grow a knowledge base that remembers what you learned.</p>
           </div>
 
           <nav className="space-y-2">{renderNavLink('primary')}</nav>
@@ -126,10 +121,6 @@ export function AppLayout({ active, children, activityDrawerOpen = false, onOpen
                   </kbd>
                 </Button>
               ) : null}
-              <div className="hidden items-center gap-2 lg:flex">
-              <Badge variant="outline">FastAPI + Vite</Badge>
-              <Badge variant="muted">Canonical routes only</Badge>
-              </div>
             </div>
           </header>
 

@@ -1,0 +1,12 @@
+{
+  "id": "d47a3e635d29",
+  "created_at": "2026-11-10T22:22:22",
+  "stage": "initial",
+  "session": "learn_test",
+  "errors": [
+    "machine artifact in user-visible message"
+  ],
+  "original_text_snippet": "model_validate?",
+  "raw_length": 109,
+  "raw": "The user is answering the quiz. Let me assess this.\n``json\n{\"action\": \"assess\", \"params\": {\"concept_id\": 1}, "
+}
