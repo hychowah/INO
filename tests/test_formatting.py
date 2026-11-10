@@ -8,8 +8,6 @@ from services.formatting import (
     truncate_with_suffix,
 )
 
-pytestmark = pytest.mark.unit
-
 # ============================================================================
 # truncate_for_discord
 # ============================================================================

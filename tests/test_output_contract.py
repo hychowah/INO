@@ -3,15 +3,13 @@ from unittest.mock import patch
 
 import pytest
 
-from services.parser import CONTROLLED_FORMAT_FAILURE_MESSAGE
 from services.chat_session import _response
 from services.llm_runtime import (
     _append_structured_output_hint,
     _main_response_format,
     _validate_or_retry_llm_output,
 )
-
-pytestmark = pytest.mark.unit
+from services.parser import CONTROLLED_FORMAT_FAILURE_MESSAGE
 
 
 class FakeProvider:

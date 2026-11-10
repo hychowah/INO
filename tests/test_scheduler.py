@@ -163,11 +163,13 @@ async def test_check_reviews_clears_stale_review_in_progress_and_continues(test_
             patch("services.scheduler._is_within_review_quiet_hours", return_value=False),
             patch(
                 "services.scheduler.db.get_session_updated_at",
-                side_effect=lambda key, **_: "2026-04-27 08:00:00"
-                if key == "review_in_progress"
-                else None,
+                side_effect=lambda key, **_: (
+                    "2026-04-27 08:00:00" if key == "review_in_progress" else None
+                ),
             ),
-            patch("services.scheduler._get_scheduled_review_payload", return_value=None) as payload_mock,
+            patch(
+                "services.scheduler._get_scheduled_review_payload", return_value=None
+            ) as payload_mock,
         ):
             await scheduler._check_reviews()
 

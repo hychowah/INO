@@ -7,7 +7,7 @@ requiring a large agent framework or provider-specific tool API.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Iterable
 
 
@@ -27,7 +27,9 @@ ACTION_CONTRACTS: dict[str, ActionContract] = {
     "reply": ActionContract(require_message=True, description="No-op conversational reply."),
     "fetch": ActionContract(
         one_of=(frozenset({"concept_id", "topic_id", "search", "due", "stats", "cluster"}),),
-        optional=frozenset({"concept_id", "topic_id", "search", "due", "stats", "cluster", "limit", "cluster_size"}),
+        optional=frozenset(
+            {"concept_id", "topic_id", "search", "due", "stats", "cluster", "limit", "cluster_size"}
+        ),
         description="Read-only database context fetch.",
     ),
     "list_topics": ActionContract(description="Show the topic tree."),
@@ -52,31 +54,35 @@ ACTION_CONTRACTS: dict[str, ActionContract] = {
     ),
     "add_concept": ActionContract(
         required=frozenset({"title"}),
-        optional=frozenset({
-            "description",
-            "topic_ids",
-            "topic_titles",
-            "topic_title",
-            "next_review_at",
-            "remark",
-        }),
+        optional=frozenset(
+            {
+                "description",
+                "topic_ids",
+                "topic_titles",
+                "topic_title",
+                "next_review_at",
+                "remark",
+            }
+        ),
         description="Create a concept.",
     ),
     "update_concept": ActionContract(
         one_of=(frozenset({"concept_id", "title"}),),
-        optional=frozenset({
-            "concept_id",
-            "title",
-            "new_title",
-            "description",
-            "remark",
-            "mastery_level",
-            "ease_factor",
-            "interval_days",
-            "next_review_at",
-            "last_reviewed_at",
-            "review_count",
-        }),
+        optional=frozenset(
+            {
+                "concept_id",
+                "title",
+                "new_title",
+                "description",
+                "remark",
+                "mastery_level",
+                "ease_factor",
+                "interval_days",
+                "next_review_at",
+                "last_reviewed_at",
+                "review_count",
+            }
+        ),
         description="Update a concept.",
     ),
     "delete_concept": ActionContract(
@@ -112,24 +118,35 @@ ACTION_CONTRACTS: dict[str, ActionContract] = {
     ),
     "assess": ActionContract(
         required=frozenset({"concept_id", "quality"}),
-        optional=frozenset({
-            "concept_id",
-            "quality",
-            "question_difficulty",
-            "assessment",
-            "question_asked",
-            "user_response",
-            "related_concept_ids",
-            "relation_type",
-            "remark",
-            "message",
-        }),
+        optional=frozenset(
+            {
+                "concept_id",
+                "quality",
+                "question_difficulty",
+                "assessment",
+                "question_asked",
+                "user_response",
+                "related_concept_ids",
+                "relation_type",
+                "remark",
+                "message",
+            }
+        ),
         require_message=True,
         description="Assess a quiz answer.",
     ),
     "multi_assess": ActionContract(
         required=frozenset({"assessments"}),
-        optional=frozenset({"assessments", "llm_assessment", "assessment", "question_asked", "user_response", "message"}),
+        optional=frozenset(
+            {
+                "assessments",
+                "llm_assessment",
+                "assessment",
+                "question_asked",
+                "user_response",
+                "message",
+            }
+        ),
         require_message=True,
         description="Assess a multi-concept quiz answer.",
     ),
@@ -202,7 +219,12 @@ def _field_type_error(field: str, value: Any) -> str | None:
     if field in _INT_FIELDS and _is_present(value) and not _is_intish(value):
         return f"params.{field} must be an integer"
     if field in _LIST_FIELDS and _is_present(value):
-        if field in {"topic_ids", "parent_ids", "concept_ids", "related_concept_ids"} and _is_intish(value):
+        if field in {
+            "topic_ids",
+            "parent_ids",
+            "concept_ids",
+            "related_concept_ids",
+        } and _is_intish(value):
             return None
         if not isinstance(value, list):
             return f"params.{field} must be a list"

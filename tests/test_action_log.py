@@ -5,7 +5,6 @@ from datetime import datetime, timedelta
 import pytest
 
 from db import action_log
-from db import core as db_core
 from services import state
 
 # ============================================================================
@@ -87,7 +86,7 @@ class TestGetActionLog:
         action_log.log_action(
             "assess", {"concept_id": 1, "quality": 4}, "success", "ok", source="scheduler"
         )
-        action_log.log_action("add_topic", {"title": "B"}, "success", "ok", source="maintenance")
+        action_log.log_action("add_topic", {"title": "B"}, "success", "ok", source="taxonomy")
         action_log.log_action(
             "update_concept", {"concept_id": 2}, "error", "failed", source="discord"
         )
@@ -213,55 +212,25 @@ class TestDistinctValues:
 
 
 # ============================================================================
-# cleanup_old_actions
-# ============================================================================
-
-
-class TestCleanup:
-    def test_deletes_old_entries(self):
-        # Insert an entry, then manually age it
-        action_log.log_action("add_concept", {}, "success", "ok")
-        conn = db_core._conn()
-        old_date = (datetime.now() - timedelta(days=100)).strftime("%Y-%m-%d %H:%M:%S")
-        conn.execute("UPDATE action_log SET created_at = ?", (old_date,))
-        conn.commit()
-        conn.close()
-
-        # Also add a fresh entry
-        action_log.log_action("assess", {}, "success", "ok")
-
-        deleted = action_log.cleanup_old_actions(days=90)
-        assert deleted == 1
-        remaining = action_log.get_action_log_count()
-        assert remaining == 1
-
-    def test_keeps_recent(self):
-        action_log.log_action("add_concept", {}, "success", "ok")
-        deleted = action_log.cleanup_old_actions(days=90)
-        assert deleted == 0
-        assert action_log.get_action_log_count() == 1
-
-
-# ============================================================================
 # rejected rename queries
 # ============================================================================
 
 
 class TestRejectedRenames:
-    def test_returns_rejected_maintenance_renames(self):
+    def test_returns_rejected_renames(self):
         action_log.log_action(
             "update_topic",
             {"topic_id": 7, "title": "Rejected Topic Rename"},
             "rejected",
             "user rejected rename",
-            source="maintenance",
+            source="taxonomy",
         )
         action_log.log_action(
             "update_concept",
             {"concept_id": 9, "new_title": "Rejected Concept Rename"},
             "rejected",
             "user rejected rename",
-            source="maintenance",
+            source="taxonomy",
         )
 
         results = action_log.get_rejected_renames()

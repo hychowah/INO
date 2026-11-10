@@ -5,9 +5,9 @@ generation and delivery-formatting flow, without taking ownership of review
 delivery, reminder persistence, or transport-specific UI decisions.
 """
 
-from dataclasses import dataclass
 import json
 import logging
+from dataclasses import dataclass
 
 import config
 import db
@@ -18,7 +18,6 @@ from services.llm import LLMError, get_reasoning_provider
 from services.parser import _extract_json_object, parse_llm_response, process_output
 from services.review_state import bind_single_quiz_context
 from services.tools import set_action_source
-
 
 logger = logging.getLogger("review_flow")
 
@@ -33,6 +32,7 @@ _QUIZ_QUESTION_TYPES = {
     "edge-case",
     "teach-back",
 }
+
 
 @dataclass(frozen=True)
 class ReviewQuizResult:

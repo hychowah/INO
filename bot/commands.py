@@ -4,7 +4,6 @@ import asyncio
 import functools
 import logging
 
-import config
 import db
 from bot.app import bot
 from bot.auth import authorized_only
@@ -15,9 +14,8 @@ from bot.handler import (
 )
 from bot.messages import send_discord_result, send_long, send_long_with_view
 from services import backup as backup_service
-from services import chat_session, context as prompt_ctx, llm_runtime, pipeline, state
-from services.parser import parse_llm_response
-from services.review_flow import generate_review_quiz_from_payload
+from services import chat_session, llm_runtime, state
+from services import context as prompt_ctx
 from services.views import (
     AddConceptConfirmView,
     PreferenceUpdateView,
@@ -36,18 +34,16 @@ def _iter_action_buttons(action_block: dict) -> list[dict]:
 
 
 def _proposal_view_from_action_block(action_block: dict):
-    from services.views import DedupConfirmView, ProposedActionsView
+    from services.views import ProposedActionsView
 
     proposal_id = None
-    source = "maintenance"
+    source = "taxonomy"
     for button in _iter_action_buttons(action_block):
         action = button.get("action", {})
         if proposal_id is None and action.get("proposal_id") is not None:
             proposal_id = int(action["proposal_id"])
         kind = str(action.get("kind", "")).lower().strip()
-        if kind == "apply_dedup_groups":
-            source = "dedup"
-        elif kind in {"apply_maintenance_actions", "reject_proposals"}:
+        if kind in {"apply_proposal_actions", "reject_proposals"}:
             source = str(action.get("source", source)).lower().strip() or source
 
     if proposal_id is None:
@@ -58,8 +54,6 @@ def _proposal_view_from_action_block(action_block: dict):
         raise ValueError(f"Proposal #{proposal_id} is no longer available")
 
     payload = proposal.get("payload", [])
-    if source == "dedup":
-        return source, DedupConfirmView(proposal_id, payload)
     return source, ProposedActionsView(proposal_id, payload, source=source)
 
 
@@ -272,30 +266,6 @@ async def clear_command(ctx):
     async with state.pipeline_serialized():
         db.clear_chat_history()
     await ctx.send("🗑️ Chat history cleared.")
-
-
-@bot.hybrid_command(
-    name="maintain",
-    description="Run maintenance + dedup check now",
-)
-@authorized_only()
-@with_ctx_user_scope
-async def maintain_command(ctx):
-    """Manually trigger maintenance diagnostics and dedup agent."""
-    if not config.MAINTENANCE_MODE_ENABLED:
-        await send_long(
-            ctx,
-            "🔧 Maintenance mode is currently disabled. Use `/reorganize` for taxonomy work.",
-        )
-        return
-
-    is_interaction = ctx.interaction is not None
-    if is_interaction:
-        await ctx.interaction.response.defer(ephemeral=False)
-
-    payload = await chat_session.handle_maintenance_request()
-    await send_long(ctx, payload.get("message", ""))
-    await _send_discord_proposal_blocks(ctx, payload.get("actions"))
 
 
 @bot.hybrid_command(

@@ -34,12 +34,6 @@ async def get_reviews(
     return db.get_recent_reviews(concept_id, limit=limit)
 
 
-@router.get("/api/reviews/next", dependencies=[Depends(verify_token)])
-async def get_next_review():
-    """Get the next concept due for review (nearest next_review_at)."""
-    return db.get_next_review_concept()
-
-
 @router.get("/api/forecast", dependencies=[Depends(verify_token)])
 async def get_forecast(range: str = "weeks"):
     """Forecast summary payload used by the React forecast page."""

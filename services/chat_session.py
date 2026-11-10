@@ -1,14 +1,12 @@
 """Shared chat session controller for web and API clients."""
 
 import asyncio
-from datetime import datetime
 
 import config
 import db
 from services import backup as backup_service
+from services import chat_admin, llm_runtime, pipeline, review_flow, state
 from services import context as ctx
-from services import llm_runtime, pipeline, review_flow, state
-from services import chat_admin
 from services.chat_actions import (
     CHAT_CONFIRMABLE_ACTIONS,
     confirmation_history_entry,
@@ -20,16 +18,14 @@ from services.chat_actions import (
 from services.chat_payload import build_chat_payload
 from services.chat_quiz import (
     build_quiz_followup_prompt,
-    build_quiz_navigation_actions,
     build_quiz_question_actions,
     derive_quiz_actions,
     execute_skip_quiz_action,
 )
-from services.dedup import execute_dedup_merges
 from services.learn_turn import run_learn_turn
 from services.parser import parse_llm_response, process_output
 from services.preferences_flow import call_preference_edit, execute_preference_update
-from services.review_flow import generate_review_quiz_from_payload
+from services.review_flow import ReviewQuizResult, generate_review_quiz_from_payload
 from services.review_state import get_pending_review, register_interactive_review_delivery
 from services.tools import execute_action, set_action_source
 
@@ -129,7 +125,7 @@ async def handle_review_request(
     *,
     author: str = "chat",
     source: str = "chat",
-) -> "ReviewQuizResult | None":
+) -> ReviewQuizResult | None:
     async with state.pipeline_serialized():
         return await _handle_review_request(author=author, source=source)
 
@@ -138,7 +134,7 @@ async def _handle_review_request(
     *,
     author: str = "chat",
     source: str = "chat",
-) -> "ReviewQuizResult | None":
+) -> ReviewQuizResult | None:
     _ensure_db()
     state.begin_interactive_turn()
 
@@ -195,26 +191,8 @@ async def _handle_preference_command(raw_text: str, args: str) -> dict:
     )
 
 
-async def _handle_maintenance_command(raw_text: str) -> dict:
-    return await chat_admin.handle_maintenance_command(raw_text, record_exchange=_record_exchange)
-
-
 async def _handle_reorganize_command(raw_text: str) -> dict:
     return await chat_admin.handle_reorganize_command(raw_text, record_exchange=_record_exchange)
-
-
-async def handle_maintenance_request(
-    *,
-    raw_text: str = "/maintain",
-) -> dict:
-    async with state.pipeline_serialized():
-        return await _handle_maintenance_request(raw_text=raw_text)
-
-
-async def _handle_maintenance_request(*, raw_text: str = "/maintain") -> dict:
-    _ensure_db()
-    state.begin_interactive_turn()
-    return await _handle_maintenance_command(raw_text)
 
 
 async def handle_reorganize_request(
@@ -304,8 +282,6 @@ async def _handle_chat_message(text: str, author: str = "chat", source: str = "c
             message = f"{result}"
             _record_exchange(text, message)
             return build_chat_payload(message)
-        if command == "maintain":
-            return await _handle_maintenance_command(text)
         if command == "reorganize":
             return await _handle_reorganize_command(text)
         if command == "preference":
@@ -341,12 +317,6 @@ async def _confirm_chat_action(action_data: dict, source: str = "chat") -> dict:
         db.add_chat_message("user", confirmation_history_entry(action_data))
         db.add_chat_message("assistant", result)
         return build_chat_payload(f"{message}\n\n{result}")
-
-    if action in {"maintenance_review", "taxonomy_review"}:
-        summary = await chat_admin.execute_confirmed_review(action, params)
-        db.add_chat_message("user", confirmation_history_entry(action_data))
-        db.add_chat_message("assistant", summary)
-        return build_chat_payload(f"{message}\n\n{summary}")
 
     raise ValueError(f"Action '{action}' is not supported by this chat confirm flow")
 
@@ -391,7 +361,9 @@ async def _handle_chat_action(action: dict, author: str = "chat", source: str = 
                 "⏳ A scheduled review was just sent — reply to that one first."
             )
 
-        prompt = build_quiz_followup_prompt(followup, int(concept_id) if concept_id is not None else None)
+        prompt = build_quiz_followup_prompt(
+            followup, int(concept_id) if concept_id is not None else None
+        )
         return await _handle_chat_message(prompt, author=author, source=source)
 
     if kind == "skip_quiz":
@@ -420,4 +392,3 @@ async def _handle_chat_action(action: dict, author: str = "chat", source: str = 
         return build_chat_payload("")
 
     raise ValueError(f"Unknown chat action kind '{kind}'")
-

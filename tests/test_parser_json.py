@@ -22,8 +22,6 @@ from services.parser import (
     validate_llm_output,
 )
 
-pytestmark = pytest.mark.unit
-
 # ============================================================================
 # _extract_json_object — basic cases
 # ============================================================================

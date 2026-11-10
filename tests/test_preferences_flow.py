@@ -29,7 +29,9 @@ async def test_call_preference_edit_returns_preview_and_content():
     )
 
     with (
-        patch("services.preferences_flow.ctx._get_base_prompt", return_value="prompt") as prompt_mock,
+        patch(
+            "services.preferences_flow.ctx._get_base_prompt", return_value="prompt"
+        ) as prompt_mock,
         patch("services.preferences_flow.get_provider", return_value=provider),
     ):
         preview_text, proposed_content = await preferences_flow.call_preference_edit(

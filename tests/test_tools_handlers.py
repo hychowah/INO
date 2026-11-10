@@ -6,8 +6,8 @@ import pytest
 
 import db
 from db import action_log
-from services.pipeline import execute_llm_response
 from services import tools
+from services.pipeline import execute_llm_response
 
 
 @pytest.mark.anyio
@@ -89,6 +89,5 @@ def test_remark_resolves_by_title(test_db):
     assert msg_type == "reply"
     assert result == f"Added remark to concept #{concept_id}"
     assert any(
-        "equality-only tradeoff" in remark["content"]
-        for remark in detail.get("remarks", [])
+        "equality-only tradeoff" in remark["content"] for remark in detail.get("remarks", [])
     )

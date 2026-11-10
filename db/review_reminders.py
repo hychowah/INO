@@ -119,9 +119,3 @@ def resolve_scheduled_review_reminder(status: str, *, user_id: str | None = None
             "WHERE user_id = ? AND status = 'pending'",
             (status, _now_iso(), uid),
         )
-
-
-def clear_scheduled_review_reminder(*, user_id: str | None = None) -> None:
-    uid = user_id or _uid()
-    with _connection() as conn:
-        conn.execute("DELETE FROM scheduled_review_reminders WHERE user_id = ?", (uid,))

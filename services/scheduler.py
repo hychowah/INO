@@ -22,17 +22,14 @@ import db
 from bot.messages import send_review_question
 from services import backup as backup_service
 from services import pipeline, review_flow, state
-from services.dedup import format_dedup_suggestions, handle_dedup_check
 from services.formatting import truncate_for_discord
 from services.review_flow import generate_review_quiz_from_payload
 from services.review_state import (
     decide_scheduler_review_action,
-    get_active_scheduled_review_reminder,
     note_scheduler_reminder_delivery,
     register_scheduler_review_delivery,
     update_pending_review_delivery,
 )
-from services.views import DedupConfirmView
 
 logger = logging.getLogger("scheduler")
 
@@ -298,10 +295,7 @@ async def _send_mode_report(
     proposed_actions: list,
     proposal_type: str,
 ):
-    """DM the user a mode report with optional proposed-action buttons.
-
-    Shared by maintenance and taxonomy — only the label/icon/proposal_type differ.
-    """
+    """DM the user a mode report with optional proposed-action buttons."""
     from services.views import ProposedActionsView
 
     if not _bot or not _authorized_user_id:
@@ -375,28 +369,6 @@ async def _run_mode_check(
             logger.error("Error in %s check: %s", mode_name, e, exc_info=True)
 
 
-async def _check_maintenance():
-    """Run DB diagnostics and send maintenance report if issues found."""
-    await _run_mode_check(
-        mode_name="maintenance",
-        build_context=pipeline.handle_maintenance,
-        empty_message="Maintenance: no issues found",
-        start_message="Maintenance issues found, sending to LLM for triage",
-        send_report=_send_maintenance_report,
-    )
-
-
-async def _send_maintenance_report(diagnostic_context: str):
-    """Send diagnostic context to the LLM for triage, then DM the report."""
-    await _run_mode_loop_and_report(
-        loop_call=pipeline.call_maintenance_loop,
-        context=diagnostic_context,
-        mode_label="Knowledge Base Maintenance",
-        icon="🔧",
-        proposal_type="maintenance",
-    )
-
-
 async def _send_taxonomy_report(taxonomy_context: str):
     """Send taxonomy context to the LLM for reorganization, then DM the report."""
     await _run_mode_loop_and_report(
@@ -449,64 +421,6 @@ async def _check_backup():
     logger.info(f"[BACKUP] {result}")
 
 
-async def _check_dedup():
-    """Run the dedup sub-agent to find potential duplicates.
-    Now proposal-only: stores suggestions in DB and DMs user with buttons."""
-    with state.pipeline_serialized_nowait() as acquired:
-        if not acquired:
-            logger.debug("[DEDUP] Skipping — pipeline busy")
-            return
-
-        existing = db.get_pending_proposal("dedup")
-        if existing:
-            logger.debug("[DEDUP] Skipping — pending proposal exists")
-            return
-
-        logger.info("[DEDUP] Running dedup check...")
-        try:
-            groups = await handle_dedup_check()
-            if not groups:
-                logger.debug("[DEDUP] No duplicates found")
-                return
-
-            proposal_id = db.save_proposal("dedup", groups)
-
-            if _bot and _authorized_user_id:
-                await _send_dedup_suggestions(proposal_id, groups)
-
-        except Exception as e:
-            logger.error(f"Error in dedup check: {e}", exc_info=True)
-
-
-async def _send_dedup_suggestions(proposal_id: int, groups: list[dict]):
-    """DM the user dedup suggestions with approve/reject buttons."""
-    try:
-        user = await _bot.fetch_user(_authorized_user_id)
-        if not user:
-            return
-
-        # Format the suggestion message
-        suggestion_text = format_dedup_suggestions(groups)
-
-        # Create button view
-        view = DedupConfirmView(proposal_id, groups)
-
-        # Send DM with buttons
-        msg = await user.send(
-            content=suggestion_text[:1900],
-            view=view,
-        )
-
-        # Store message ID for reference
-        db.update_proposal_message_id(proposal_id, msg.id)
-        logger.info(
-            f"[DEDUP] Sent dedup suggestions ({len(groups)} groups) as proposal #{proposal_id}"
-        )
-
-    except Exception as e:
-        logger.error(f"Error sending dedup suggestions: {e}", exc_info=True)
-
-
 def _review_interval_seconds() -> int:
     return max(60, int(config.REVIEW_CHECK_INTERVAL_MINUTES) * 60)
 
@@ -515,16 +429,8 @@ def _backup_interval_seconds() -> int:
     return max(3600, int(config.BACKUP_INTERVAL_HOURS) * 3600)
 
 
-def _maintenance_interval_seconds() -> int:
-    return max(3600, int(config.MAINTENANCE_INTERVAL_HOURS) * 3600)
-
-
 def _taxonomy_interval_seconds() -> int:
     return max(3600, int(config.TAXONOMY_INTERVAL_HOURS) * 3600)
-
-
-def _dedup_interval_seconds() -> int:
-    return max(3600, int(config.DEDUP_INTERVAL_HOURS) * 3600)
 
 
 def _proposal_cleanup_interval_seconds() -> int:
@@ -536,18 +442,11 @@ async def _check_proposal_cleanup():
 
 
 def _job_requires_user_binding(job: _ScheduledJob) -> bool:
-    return job.name in {"review_check", "maintenance", "taxonomy", "dedup"}
+    return job.name in {"review_check", "taxonomy"}
 
 
 _REVIEW_JOB = _ScheduledJob("review_check", _review_interval_seconds, _check_reviews)
-_shared_jobs = []
-if config.MAINTENANCE_MODE_ENABLED:
-    _shared_jobs.append(
-        _ScheduledJob("maintenance", _maintenance_interval_seconds, _check_maintenance)
-    )
-_shared_jobs.append(_ScheduledJob("taxonomy", _taxonomy_interval_seconds, _check_taxonomy))
-if config.DEDUP_MODE_ENABLED:
-    _shared_jobs.append(_ScheduledJob("dedup", _dedup_interval_seconds, _check_dedup))
+_shared_jobs = [_ScheduledJob("taxonomy", _taxonomy_interval_seconds, _check_taxonomy)]
 _shared_jobs.extend(
     [
         _ScheduledJob("backup", _backup_interval_seconds, _check_backup),
@@ -660,18 +559,9 @@ async def _review_loop() -> None:
 async def _shared_loop(owner_label: str) -> None:
     owns_lock = False
     logger.info(
-        (
-            "Scheduler shared loop online. owner=%s maintenance=%s "
-            "taxonomy=%sh dedup=%sh backup=%sh cleanup=%sh."
-        ),
+        ("Scheduler shared loop online. owner=%s taxonomy=%sh backup=%sh cleanup=%sh."),
         owner_label,
-        (
-            f"{config.MAINTENANCE_INTERVAL_HOURS}h"
-            if config.MAINTENANCE_MODE_ENABLED
-            else "disabled"
-        ),
         config.TAXONOMY_INTERVAL_HOURS,
-        f"{config.DEDUP_INTERVAL_HOURS}h" if config.DEDUP_MODE_ENABLED else "disabled",
         config.BACKUP_INTERVAL_HOURS,
         config.PROPOSAL_CLEANUP_INTERVAL_HOURS,
     )
@@ -725,7 +615,7 @@ def start(bot=None, auth_user_id: int | None = None, *, owner_label: str = "bot"
     """Start bot review scheduling and the shared background scheduler.
 
     Review checks stay bot-owned because they require Discord delivery.
-    Maintenance-style jobs use a DB-backed owner lock so either the bot or
+    Shared jobs use a DB-backed owner lock so either the bot or
     API process can host them without double-running.
     """
     global _bot, _authorized_user_id, _review_task, _shared_task

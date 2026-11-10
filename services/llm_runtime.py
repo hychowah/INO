@@ -11,7 +11,11 @@ from services import context as ctx
 from services import state, tools
 from services.action_contracts import build_action_json_schema
 from services.llm import LLMError, get_provider
-from services.parser import CONTROLLED_FORMAT_FAILURE_MESSAGE, extract_fetch_params, validate_llm_output
+from services.parser import (
+    CONTROLLED_FORMAT_FAILURE_MESSAGE,
+    extract_fetch_params,
+    validate_llm_output,
+)
 
 logger = logging.getLogger("pipeline")
 
@@ -87,7 +91,10 @@ def _main_response_format() -> dict[str, Any] | None:
     if mode == "legacy":
         return None
     if mode == "json_schema":
-        return {"type": "json_schema", "json_schema": build_action_json_schema(tools.ACTION_HANDLERS)}
+        return {
+            "type": "json_schema",
+            "json_schema": build_action_json_schema(tools.ACTION_HANDLERS),
+        }
     if mode in {"auto", "json_object"}:
         return {"type": "json_object"}
     logger.warning("Unknown LLM_OUTPUT_MODE=%r; using legacy output mode", mode)
@@ -332,7 +339,7 @@ async def call_with_fetch_loop(
 
     if session is not None:
         is_new = True if is_new_session is None else is_new_session
-    elif mode in ("maintenance", "review-check", "taxonomy-mode"):
+    elif mode in ("review-check", "taxonomy-mode"):
         session = make_isolated_session_name(mode)
         is_new = True
         logger.info(f"Isolated session for {mode}: {session}")

@@ -12,7 +12,6 @@ from typing import Iterable
 
 from services.action_contracts import validate_action_contract
 
-
 CONTROLLED_FORMAT_FAILURE_MESSAGE = (
     "⚠️ I had trouble formatting the model response. Please try again."
 )
@@ -36,6 +35,7 @@ class ParsedTurn:
     message: str = ""
     action_data: dict | None = None
     errors: list[str] = field(default_factory=list)
+
 
 # ============================================================================
 # LLM Response Parsing

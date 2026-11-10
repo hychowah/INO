@@ -1,10 +1,9 @@
 from unittest.mock import AsyncMock, patch
 
-import json
 import pytest
 
-from bot import commands as bot_commands
 import db
+from bot import commands as bot_commands
 from services import chat_session, scheduler
 from services.llm import LLMError
 
@@ -98,7 +97,10 @@ async def test_generate_review_quiz_from_payload_tolerates_none_choices(test_db)
             "services.review_flow.pipeline.execute_llm_response",
             new=AsyncMock(return_value="REPLY: Why does induced drag drop?"),
         ),
-        patch("services.review_flow.process_output", return_value=("reply", "Why does induced drag drop?")),
+        patch(
+            "services.review_flow.process_output",
+            return_value=("reply", "Why does induced drag drop?"),
+        ),
     ):
         from services.review_flow import generate_review_quiz_from_payload
 
@@ -157,7 +159,9 @@ async def test_chat_review_registers_typed_review_reminder(test_db):
             "services.chat_session.pipeline.execute_llm_response",
             new=AsyncMock(return_value="REPLY: Why is Fabric smoother?"),
         ),
-        patch("services.review_flow.process_output", return_value=("reply", "Why is Fabric smoother?")),
+        patch(
+            "services.review_flow.process_output", return_value=("reply", "Why is Fabric smoother?")
+        ),
     ):
         result = await chat_session._handle_review_command("/review")
 
@@ -188,7 +192,9 @@ async def test_bot_review_fallback_uses_review_check_mode(test_db):
             "services.chat_session.pipeline.execute_llm_response",
             new=AsyncMock(return_value="REPLY: Slash fallback question"),
         ),
-        patch("services.review_flow.process_output", return_value=("reply", "Slash fallback question")),
+        patch(
+            "services.review_flow.process_output", return_value=("reply", "Slash fallback question")
+        ),
         patch("bot.commands.send_discord_result", new=AsyncMock(return_value=object())),
     ):
         await bot_commands.review_command.callback(ctx)
@@ -215,7 +221,10 @@ async def test_bot_review_does_not_persist_pending_when_send_fails(test_db):
             "services.chat_session.pipeline.execute_llm_response",
             new=AsyncMock(return_value="REPLY: Question survives generation"),
         ),
-        patch("services.review_flow.process_output", return_value=("reply", "Question survives generation")),
+        patch(
+            "services.review_flow.process_output",
+            return_value=("reply", "Question survives generation"),
+        ),
         patch(
             "bot.commands.send_discord_result",
             new=AsyncMock(side_effect=RuntimeError("send failed")),

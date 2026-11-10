@@ -211,19 +211,19 @@ describe('App', () => {
 
       if (String(input) === '/api/chat/stream') {
         const body = JSON.parse(String(init?.body || '{}')) as { message?: string };
-        if (body.message === '/maintain') {
+        if (body.message === '/reorganize') {
           return streamResponse([
             { event: 'status', data: { message: 'Waiting for the learning agent...' } },
             {
               event: 'done',
               data: {
                 type: 'reply',
-                message: 'Maintenance proposals ready.',
+                message: 'Taxonomy proposals ready.',
                 pending_action: null,
                 actions: [
                   {
                     type: 'proposal_review',
-                    title: 'Maintenance proposals',
+                    title: 'Taxonomy proposals',
                     items: [
                       {
                         id: 'proposal-1',
@@ -235,10 +235,10 @@ describe('App', () => {
                             style: 'primary',
                             ui_effect: 'remove_item',
                             action: {
-                              kind: 'apply_maintenance_actions',
+                              kind: 'apply_proposal_actions',
                               proposal_id: 17,
-                              proposal_item_ids: ['maintenance-0'],
-                              source: 'maintenance',
+                              proposal_item_ids: ['taxonomy-0'],
+                              source: 'taxonomy',
                             },
                           },
                         ],
@@ -255,7 +255,7 @@ describe('App', () => {
       if (String(input) === '/api/chat/action') {
         return jsonResponse({
           type: 'reply',
-          message: 'Applied maintenance change.',
+          message: 'Applied taxonomy change.',
           pending_action: null,
         });
       }
@@ -267,7 +267,7 @@ describe('App', () => {
     renderApp();
 
     const input = await screen.findByPlaceholderText(/ask a question/i);
-    await user.type(input, '/maintain');
+    await user.type(input, '/reorganize');
     await user.keyboard('{Enter}');
 
     const approveButton = await screen.findByRole('button', { name: 'Approve' });
@@ -275,7 +275,7 @@ describe('App', () => {
 
     await user.click(approveButton);
 
-    expect(await screen.findByText('Applied maintenance change.')).toBeInTheDocument();
+    expect(await screen.findByText('Applied taxonomy change.')).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.queryByText('Rename topic')).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();

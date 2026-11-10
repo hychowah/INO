@@ -5,6 +5,7 @@ Maps action verbs from LLM JSON responses to db operations.
 
 import contextvars
 import logging
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import db
@@ -20,6 +21,59 @@ logger = logging.getLogger("tools")
 _action_source: contextvars.ContextVar[str] = contextvars.ContextVar(
     "action_source", default="discord"
 )
+
+
+# Stop words excluded from title similarity comparison
+_STOP_WORDS = frozenset(
+    {
+        "a",
+        "an",
+        "the",
+        "in",
+        "of",
+        "for",
+        "and",
+        "or",
+        "vs",
+        "to",
+        "on",
+        "with",
+        "by",
+        "is",
+        "are",
+        "was",
+        "were",
+        "be",
+        "been",
+        "being",
+    }
+)
+
+
+def _stem(word: str) -> str:
+    """Minimal suffix stripping for title comparison."""
+    if len(word) <= 3:
+        return word
+    for suffix in ("ings", "ing", "tion", "sion", "ers", "er", "eds", "ed", "ies", "es", "s"):
+        if word.endswith(suffix) and len(word) - len(suffix) >= 3:
+            return word[: -len(suffix)]
+    return word
+
+
+def _title_similarity(a: str, b: str) -> float:
+    """Word-overlap similarity between two concept titles.
+    Returns 0.0–1.0. Ignores stop words, case, punctuation, and common suffixes.
+    Uses max(Jaccard, containment) so "Bootloader" matches "Bootloader in
+    Embedded Systems" even though Jaccard alone would be low."""
+    words_a = {_stem(w) for w in re.findall(r"[a-z0-9]+", a.lower())} - _STOP_WORDS
+    words_b = {_stem(w) for w in re.findall(r"[a-z0-9]+", b.lower())} - _STOP_WORDS
+    if not words_a or not words_b:
+        return 0.0
+    intersection = words_a & words_b
+    union = words_a | words_b
+    jaccard = len(intersection) / len(union)
+    containment = len(intersection) / min(len(words_a), len(words_b))
+    return max(jaccard, containment)
 
 
 def set_action_source(source: str) -> None:
@@ -387,7 +441,7 @@ def _check_concept_duplicate(title: str, topic_ids: List[int]) -> Optional[Tuple
     # --- Fuzzy match (soft warning) ---
     candidates = db.search_concepts(title, limit=10)
     for candidate in candidates:
-        sim = db._title_similarity(title, candidate["title"])
+        sim = _title_similarity(title, candidate["title"])
         if sim >= 0.85:
             return (
                 "fuzzy",

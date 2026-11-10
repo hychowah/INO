@@ -1,7 +1,7 @@
 """
 Context & prompt building for the Learning Agent.
 Constructs the dynamic context injected into every LLM call,
-formats fetch results, and builds maintenance diagnostics.
+and formats fetch results.
 
 Separated from tools.py (action handlers) and agent.py (CLI).
 """
@@ -26,8 +26,6 @@ PREFERENCES_MD_PATH = config.PREFERENCES_MD
 SKILL_SETS: dict[str, list[str]] = {
     "interactive": ["core", "quiz", "knowledge"],
     "review": ["core", "quiz"],
-    "maintenance": ["core", "maintenance", "knowledge"],
-    "quiz-packaging": ["core", "quiz"],
     "taxonomy": ["taxonomy"],
     # Isolated one-shot skill set for /preference edits.
     "preference-edit": ["preferences"],
@@ -40,9 +38,7 @@ def _mode_to_skill_set(mode: str) -> str:
         "command": "interactive",
         "reply": "interactive",
         "review-check": "review",
-        "maintenance": "maintenance",
         "taxonomy-mode": "taxonomy",
-        "quiz-packaging": "quiz-packaging",
     }.get(mode, "interactive")
 
 
@@ -173,7 +169,6 @@ def build_lightweight_context(mode: str = "command", is_new_session: bool = True
 
     COMMAND/REPLY: all sections (topic map, due, stats, chat history)
     REVIEW-CHECK: due concepts only (skip topic map, stats, chat)
-    MAINTENANCE: returns empty — maintenance uses its own context builder
 
     Args:
         is_new_session: When False AND session-based provider, skip chat history
@@ -181,10 +176,6 @@ def build_lightweight_context(mode: str = "command", is_new_session: bool = True
             (is_new=True), keep history for context bootstrapping.
     """
     mode = mode.upper()
-
-    # Maintenance builds its own context — no lightweight needed
-    if mode == "MAINTENANCE":
-        return ""
 
     parts = []
     now = datetime.now()
@@ -383,7 +374,9 @@ def _append_concept_remarks(
     remark_summary = detail.get("remark_summary")
     if remark_summary:
         if include_updated_at:
-            parts.append(f"{prefix}Remark summary (updated {detail.get('remark_updated_at', 'N/A')}):")
+            parts.append(
+                f"{prefix}Remark summary (updated {detail.get('remark_updated_at', 'N/A')}):"
+            )
             parts.append(f"  {remark_summary}")
         else:
             parts.append(f"Remark: {remark_summary}")
@@ -620,7 +613,7 @@ def build_prompt_context(
 
     # Pre-load concept if user message exactly matches a concept title
     preloaded = ""
-    if mode.upper() not in ("MAINTENANCE", "REVIEW-CHECK"):
+    if mode.upper() != "REVIEW-CHECK":
         preloaded = _preload_mentioned_concept(user_message)
 
     return f"""{lightweight}
@@ -854,153 +847,6 @@ def format_fetch_result(data: Any) -> str:
             parts.append(json.dumps(data, indent=2, default=str))
     else:
         parts.append(str(data))
-
-    return "\n".join(parts)
-
-
-# ============================================================================
-# Maintenance Context
-# ============================================================================
-
-
-def build_maintenance_context() -> str:
-    """Build diagnostic context for the maintenance agent.
-    Surfaces DB health issues so the LLM can decide what to fix."""
-    parts = []
-    now = datetime.now()
-    parts.append(f"## Maintenance Check — {now.strftime('%Y-%m-%d %H:%M:%S')}\n")
-
-    diag = db.get_maintenance_diagnostics()
-    stats = db.get_review_stats()
-    topic_map = db.get_hierarchical_topic_map()
-
-    # Overall stats
-    parts.append("### Overview")
-    parts.append(
-        f"Root topics: {len(topic_map)} | Concepts: {stats['total_concepts']} | "
-        f"Due now: {stats['due_now']} | Reviews (7d): {stats['reviews_last_7d']} | "
-        f"Avg score: {stats['avg_mastery']}/100\n"
-    )
-
-    # Hierarchical topic map
-    parts.append("### Topic Map (root topics — fetch to drill into subtrees)")
-    if topic_map:
-        for t in topic_map:
-            sub = f", {t['subtopic_count']} subtopics" if t["subtopic_count"] > 0 else ""
-            parts.append(
-                f"- [topic:{t['id']}] {t['title']}: "
-                f"{t['total_concepts']} concepts{sub}, score {t['avg_mastery']}/100"
-            )
-    else:
-        parts.append("No topics yet.")
-    parts.append("")
-
-    # Flat list for similarity reasoning
-    all_topics = db.get_all_topics()
-    if len(all_topics) > len(topic_map):
-        parts.append("### All Topic Titles (scan for similar/mergeable pairs)")
-        for t in all_topics:
-            parts.append(f"- [topic:{t['id']}] {t['title']}")
-        parts.append("")
-
-    issue_count = 0
-    CAP = 20
-
-    def _cap_label(n):
-        return f"{n}+ (capped)" if n >= CAP else str(n)
-
-    if diag["untagged_concepts"]:
-        n = len(diag["untagged_concepts"])
-        issue_count += n
-        parts.append(f"### ⚠️ Untagged Concepts ({_cap_label(n)})")
-        for c in diag["untagged_concepts"]:
-            parts.append(
-                f"- [concept:{c['id']}] {c['title']} (score {c['mastery_level']}/100, "
-                f"reviews: {c['review_count']}, created: {c['created_at']})"
-            )
-        parts.append("")
-
-    if diag["empty_topics"]:
-        n = len(diag["empty_topics"])
-        issue_count += n
-        parts.append(f"### ⚠️ Empty Topics ({_cap_label(n)})")
-        for t in diag["empty_topics"]:
-            parts.append(f"- [topic:{t['id']}] {t['title']} (created: {t['created_at']})")
-        parts.append("")
-
-    if diag["oversized_topics"]:
-        n = len(diag["oversized_topics"])
-        issue_count += n
-        parts.append(f"### ⚠️ Oversized Topics ({_cap_label(n)})")
-        for t in diag["oversized_topics"]:
-            parts.append(
-                f"- [topic:{t['id']}] {t['title']}: {t['concept_count']} concepts"
-                " — consider splitting"
-            )
-        parts.append("")
-
-    if diag["stale_concepts"]:
-        n = len(diag["stale_concepts"])
-        issue_count += n
-        parts.append(f"### ⚠️ Stale Concepts ({_cap_label(n)})")
-        parts.append("(Created >14 days ago, never reviewed)")
-        for c in diag["stale_concepts"]:
-            parts.append(f"- [concept:{c['id']}] {c['title']} (created: {c['created_at']})")
-        parts.append("")
-
-    if diag["struggling_concepts"]:
-        n = len(diag["struggling_concepts"])
-        issue_count += n
-        parts.append(f"### ⚠️ Struggling Concepts ({_cap_label(n)})")
-        parts.append(
-            "(5+ reviews but score ≤ 25 — DO NOT adjust scores. "
-            "Suggest remarks or concept splitting only.)"
-        )
-        for c in diag["struggling_concepts"]:
-            parts.append(
-                f"- [concept:{c['id']}] {c['title']} ({c['review_count']} reviews, still building)"
-            )
-        parts.append("")
-
-    if diag["over_tagged_concepts"]:
-        n = len(diag["over_tagged_concepts"])
-        issue_count += n
-        parts.append(f"### ⚠️ Over-tagged Concepts ({_cap_label(n)})")
-        for c in diag["over_tagged_concepts"]:
-            parts.append(f"- [concept:{c['id']}] {c['title']}: in {c['topic_count']} topics")
-        parts.append("")
-
-    if diag.get("relationship_candidates"):
-        n = len(diag["relationship_candidates"])
-        parts.append(f"### 🔗 Relationship Candidates ({_cap_label(n)})")
-        parts.append(
-            "(Concepts that share keywords but have no relation"
-            " — review for pedagogical connections)"
-        )
-        for pair in diag["relationship_candidates"]:
-            a, b = pair["concept_a"], pair["concept_b"]
-            parts.append(
-                f"- [concept:{a['id']}] {a['title']} ↔ [concept:{b['id']}] {b['title']}"
-                f" (similarity: {pair['similarity']})"
-            )
-        parts.append("")
-
-    if diag.get("cluttered_root_topics"):
-        n = len(diag["cluttered_root_topics"])
-        issue_count += n
-        parts.append(f"### ⚠️ Cluttered Root Topics ({_cap_label(n)})")
-        parts.append("(Root topics with >10 concepts and no subtopics — suggest splitting)")
-        for t in diag["cluttered_root_topics"]:
-            parts.append(f"- [topic:{t['id']}] {t['title']}: {t['concept_count']} concepts")
-        parts.append("")
-
-    # Note: potential_duplicates are handled by the dedicated dedup sub-agent
-    # (services.dedup.handle_dedup_check), not the maintenance agent.
-
-    if issue_count == 0:
-        parts.append("### ✅ No issues found — knowledge base is healthy!\n")
-
-    parts.append(f"**Total issues: {issue_count}**")
 
     return "\n".join(parts)
 

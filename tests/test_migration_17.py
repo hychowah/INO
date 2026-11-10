@@ -27,7 +27,8 @@ def _create_pre_migration_17_db(knowledge_path):
         """
     )
     conn.execute(
-        "INSERT INTO pending_proposals (proposal_type, payload, discord_message_id, expires_at) VALUES (?, ?, ?, ?)",
+        "INSERT INTO pending_proposals "
+        "(proposal_type, payload, discord_message_id, expires_at) VALUES (?, ?, ?, ?)",
         ("maintenance", "[]", 123, "2099-01-01 00:00:00"),
     )
     conn.commit()
@@ -60,7 +61,9 @@ def test_migration_17_adds_user_id_to_pending_proposals(tmp_path):
     assert "user_id" in cols
 
     conn = sqlite3.connect(knowledge)
-    row = conn.execute("SELECT user_id, proposal_type, discord_message_id FROM pending_proposals").fetchone()
+    row = conn.execute(
+        "SELECT user_id, proposal_type, discord_message_id FROM pending_proposals"
+    ).fetchone()
     conn.close()
     assert row == ("default", "maintenance", 123)
 

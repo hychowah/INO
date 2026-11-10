@@ -1,7 +1,6 @@
 """Shared chat action helpers for API and chat confirmation flows."""
 
 import db
-
 from services import state
 from services.tools import execute_action, set_action_source
 
@@ -13,8 +12,6 @@ CHAT_CONFIRMABLE_ACTIONS = frozenset(
         "add_concept",
         "suggest_topic",
         "preference_update",
-        "maintenance_review",
-        "taxonomy_review",
     }
 )
 
@@ -116,10 +113,6 @@ def _history_entry(action_data: dict, decision: str) -> str:
         label = "link concept"
     elif action == "preference_update":
         label = "preference update"
-    elif action == "maintenance_review":
-        label = "maintenance changes"
-    elif action == "taxonomy_review":
-        label = "taxonomy changes"
     else:
         raise ValueError(f"Action '{action}' has no history marker")
 

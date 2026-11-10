@@ -7,7 +7,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
-from db.core import _conn, _connection, _now_iso, _uid
+from db.core import _conn, _now_iso, _uid
 
 logger = logging.getLogger("db.action_log")
 
@@ -199,7 +199,7 @@ def get_rejected_renames(days: int = 90) -> List[Dict[str, Any]]:
     rows = conn.execute(
         "SELECT id, action, params, created_at FROM action_log "
         "WHERE action IN ('update_topic', 'update_concept') "
-        "AND result_type = 'rejected' AND source = 'maintenance' "
+        "AND result_type = 'rejected' "
         "AND created_at >= ? ORDER BY created_at DESC",
         (since,),
     ).fetchall()
@@ -244,14 +244,3 @@ def get_distinct_sources() -> List[str]:
 # ============================================================================
 # Cleanup
 # ============================================================================
-
-
-def cleanup_old_actions(days: int = 90) -> int:
-    """Delete action log entries older than N days. Returns count deleted."""
-    cutoff = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
-    with _connection() as conn:
-        cursor = conn.execute("DELETE FROM action_log WHERE created_at < ?", (cutoff,))
-        deleted = cursor.rowcount
-    if deleted:
-        logger.info(f"Cleaned up {deleted} action log entries older than {days} days")
-    return deleted

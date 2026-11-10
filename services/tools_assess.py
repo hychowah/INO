@@ -12,7 +12,6 @@ from services.review_state import (
     bind_single_quiz_context,
     resolve_assess_concept,
     resolve_scheduler_reminder,
-    restore_pending_review_context,
 )
 from services.tools import execute_action
 
@@ -111,9 +110,7 @@ def _apply_assessment_update(
     normalized_difficulty = _normalize_question_difficulty(
         current_score, quality, question_difficulty
     )
-    new_score, new_interval = _calculate_score_update(
-        current_score, quality, normalized_difficulty
-    )
+    new_score, new_interval = _calculate_score_update(current_score, quality, normalized_difficulty)
 
     now = datetime.now()
     next_review = (now + timedelta(days=new_interval)).strftime("%Y-%m-%d %H:%M:%S")

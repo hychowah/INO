@@ -1,8 +1,8 @@
 from unittest.mock import AsyncMock
 
-import db
 import pytest
 
+import db
 from services.learn_turn import run_learn_turn
 
 

@@ -57,12 +57,6 @@ function confirmationMarker(action: PendingAction | null) {
   if (action.action === 'preference_update') {
     return '[confirmed: preference update]';
   }
-  if (action.action === 'maintenance_review') {
-    return '[confirmed: maintenance changes]';
-  }
-  if (action.action === 'taxonomy_review') {
-    return '[confirmed: taxonomy changes]';
-  }
   return `[confirmed: ${action.action}]`;
 }
 
@@ -79,12 +73,6 @@ function declineMarker(action: PendingAction | null) {
   }
   if (action.action === 'preference_update') {
     return '[declined: preference update]';
-  }
-  if (action.action === 'maintenance_review') {
-    return '[declined: maintenance changes]';
-  }
-  if (action.action === 'taxonomy_review') {
-    return '[declined: taxonomy changes]';
   }
   return `[declined: ${action.action}]`;
 }

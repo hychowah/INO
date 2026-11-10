@@ -131,7 +131,7 @@ class TestQuizResponseViewDelivery:
         assert sent["view"] is None
 
     def test_send_quiz_response_clears_stale_quiz_answered_for_next_skip(self, test_db):
-        """Delegated follow-up quiz delivery must clear stale answered state before reattaching skip."""
+        """Follow-up quiz delivery clears stale answered state before reattaching skip."""
         from services.tools_assess import skip_quiz
 
         cid = db.add_concept("Fresh Skip Quiz", "Desc")
@@ -252,52 +252,6 @@ class TestQuizNavigationButtonMetadata:
 class TestSkipQuizButtonRegression:
     """Regression coverage for skip -> navigation -> skip-button reappearance."""
 
-    def test_skip_then_quiz_again_reattaches_skip_button(self, test_db):
-        """After skip_quiz clears the anchor, Quiz again still shows the skip button."""
-        from services.tools_assess import skip_quiz
-
-        cid = db.add_concept("Repeatable Quiz", "Desc")
-        db.update_concept(cid, review_count=3)
-        db.set_session("quiz_answered", None)
-        db.set_session("quiz_anchor_concept_id", str(cid))
-        db.set_session("last_quiz_question", "What is it?")
-
-        result = skip_quiz(cid, user_id="test-user")
-        assert "error" not in result
-        assert db.get_session("quiz_anchor_concept_id") is None
-
-        interaction = _MockInteraction()
-
-        async def message_handler(_text, _author, user_id=None):
-            return (
-                "Fresh quiz after skip",
-                None,
-                None,
-                {
-                    "concept_id": cid,
-                    "show_skip": True,
-                },
-            )
-
-        view = quiz_views.QuizNavigationView(cid, 5, message_handler)
-        button = _get_button(view, "Quiz again")
-
-        async def _click():
-            await button.callback(interaction)
-
-        asyncio.run(_click())
-
-        assert len(interaction.followup.calls) == 1
-        sent = interaction.followup.calls[0]
-        assert "📖 **Repeatable Quiz** · Score:" in sent["content"]
-        assert isinstance(sent["view"], quiz_views.QuizQuestionView)
-        assert sent["view"].concept_id == cid
-        reminder = db.get_scheduled_review_reminder()
-        assert reminder is not None
-        assert reminder["concept_id"] == cid
-        question_text = sent["content"].split("\n\n📖", 1)[0]
-        assert reminder["question_text"] == question_text
-
     def test_skip_button_callback_updates_session_and_navigation(self, test_db):
         """Clicking the skip button uses skip_quiz and returns navigation controls."""
         cid = db.add_concept("Callback Skip", "Desc")
@@ -403,7 +357,9 @@ class TestSkipQuizButtonRegression:
             with patch.object(
                 quiz_views,
                 "handle_chat_action",
-                new=AsyncMock(return_value={"type": "error", "message": "blocked", "pending_action": None}),
+                new=AsyncMock(
+                    return_value={"type": "error", "message": "blocked", "pending_action": None}
+                ),
             ) as action_mock:
                 await button.callback(interaction)
                 action_mock.assert_awaited_once_with(

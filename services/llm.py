@@ -143,7 +143,8 @@ class OpenAICompatibleProvider:
             except Exception as exc:
                 if response_format is not None and self._looks_like_response_format_error(exc):
                     logger.warning(
-                        "Provider rejected response_format=%s; retrying without structured mode: %s",
+                        "Provider rejected response_format=%s; "
+                        "retrying without structured mode: %s",
                         response_format,
                         exc,
                     )

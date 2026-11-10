@@ -7,13 +7,11 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from api import app
-from bot import commands
-from bot import events
-from bot import handler
-from services import state
 from api import auth as api_auth
-from services import chat_session
-from services import views
+from bot import commands, events, handler
+from services import chat_session, state, views
+
+pytestmark = pytest.mark.usefixtures("test_db")
 
 
 @pytest.fixture
@@ -58,9 +56,14 @@ async def test_handle_user_message_sets_context_from_explicit_user_id(test_db):
 
     with (
         patch.object(handler, "_ensure_db", return_value=None),
-        patch("bot.handler.llm_runtime.call_with_fetch_loop", new=AsyncMock(side_effect=fake_fetch_loop)),
+        patch(
+            "bot.handler.llm_runtime.call_with_fetch_loop",
+            new=AsyncMock(side_effect=fake_fetch_loop),
+        ),
         patch("bot.handler.parse_llm_response", return_value=("REPLY", "raw", None)),
-        patch("bot.handler.pipeline.execute_llm_response", new=AsyncMock(return_value="REPLY: done")),
+        patch(
+            "bot.handler.pipeline.execute_llm_response", new=AsyncMock(return_value="REPLY: done")
+        ),
         patch("bot.handler.process_output", return_value=("reply", "done")),
     ):
         message, pending_action, assess_meta, quiz_meta = await handler._handle_user_message(
@@ -87,7 +90,9 @@ async def test_api_chat_uses_explicit_local_user_scope(client):
         }
 
     previous_user = state.get_current_user()
-    with patch("api.routes.chat.handle_chat_message", new=AsyncMock(side_effect=fake_handle_chat_message)):
+    with patch(
+        "api.routes.chat.handle_chat_message", new=AsyncMock(side_effect=fake_handle_chat_message)
+    ):
         resp = await client.post("/api/chat", json={"message": "hello"})
 
     assert resp.status_code == 200
@@ -96,24 +101,6 @@ async def test_api_chat_uses_explicit_local_user_scope(client):
         "message": f"{api_auth.local_api_user_id()}|solo_user|api",
         "pending_action": None,
     }
-    assert state.get_current_user() == previous_user
-
-
-@pytest.mark.anyio
-async def test_api_non_chat_route_uses_request_user_scope(client):
-    seen = {}
-    previous_user = state.get_current_user()
-
-    def fake_get_topics():
-        seen["user"] = state.get_current_user()
-        return []
-
-    with patch("api.routes.topics.db.get_hierarchical_topic_map", side_effect=fake_get_topics):
-        resp = await client.get("/api/topics")
-
-    assert resp.status_code == 200
-    assert resp.json() == []
-    assert seen == {"user": api_auth.local_api_user_id()}
     assert state.get_current_user() == previous_user
 
 
@@ -127,7 +114,9 @@ async def test_api_chat_uses_explicit_header_user_scope(client):
         }
 
     previous_user = state.get_current_user()
-    with patch("api.routes.chat.handle_chat_message", new=AsyncMock(side_effect=fake_handle_chat_message)):
+    with patch(
+        "api.routes.chat.handle_chat_message", new=AsyncMock(side_effect=fake_handle_chat_message)
+    ):
         resp = await client.post(
             "/api/chat",
             json={"message": "hello"},
@@ -178,7 +167,9 @@ async def test_discord_on_message_uses_local_user_alias():
             return False
 
     message = SimpleNamespace(
-        author=SimpleNamespace(id=events.config.AUTHORIZED_USER_ID, bot=False, __str__=lambda self: "Richarcl"),
+        author=SimpleNamespace(
+            id=events.config.AUTHORIZED_USER_ID, bot=False, __str__=lambda self: "Richarcl"
+        ),
         content="my answer",
         reference=None,
         channel=SimpleNamespace(typing=lambda: _Typing()),
@@ -195,7 +186,9 @@ async def test_discord_on_message_uses_local_user_alias():
 
     with (
         patch("bot.events.bot.process_commands", new=AsyncMock()),
-        patch("bot.events._handle_user_message", new=AsyncMock(side_effect=fake_handle_user_message)),
+        patch(
+            "bot.events._handle_user_message", new=AsyncMock(side_effect=fake_handle_user_message)
+        ),
         patch("bot.events.send_long_with_view", new=AsyncMock()),
     ):
         await events.on_message(message)
@@ -222,7 +215,9 @@ async def test_discord_reply_confirm_delegates_to_shared_resolver():
         author=SimpleNamespace(id=events.config.AUTHORIZED_USER_ID, bot=False),
         content="yes",
         reference=SimpleNamespace(message_id=321),
-        channel=SimpleNamespace(fetch_message=AsyncMock(return_value=original), typing=lambda: _Typing()),
+        channel=SimpleNamespace(
+            fetch_message=AsyncMock(return_value=original), typing=lambda: _Typing()
+        ),
         reply=AsyncMock(),
         add_reaction=AsyncMock(),
     )
@@ -232,7 +227,9 @@ async def test_discord_reply_confirm_delegates_to_shared_resolver():
 
     with (
         patch("bot.events.bot.process_commands", new=AsyncMock()),
-        patch("bot.events.resolve_lightweight_confirmation", new=AsyncMock(return_value="✅ Added")) as resolver,
+        patch(
+            "bot.events.resolve_lightweight_confirmation", new=AsyncMock(return_value="✅ Added")
+        ) as resolver,
         patch("bot.events._handle_user_message", new=AsyncMock()),
     ):
         await events.on_message(message)
@@ -264,7 +261,9 @@ async def test_discord_reply_decline_delegates_to_shared_resolver():
         author=SimpleNamespace(id=events.config.AUTHORIZED_USER_ID, bot=False),
         content="no",
         reference=SimpleNamespace(message_id=654),
-        channel=SimpleNamespace(fetch_message=AsyncMock(return_value=original), typing=lambda: _Typing()),
+        channel=SimpleNamespace(
+            fetch_message=AsyncMock(return_value=original), typing=lambda: _Typing()
+        ),
         reply=AsyncMock(),
         add_reaction=AsyncMock(),
     )
@@ -274,7 +273,9 @@ async def test_discord_reply_decline_delegates_to_shared_resolver():
 
     with (
         patch("bot.events.bot.process_commands", new=AsyncMock()),
-        patch("bot.events.resolve_lightweight_confirmation", new=AsyncMock(return_value=None)) as resolver,
+        patch(
+            "bot.events.resolve_lightweight_confirmation", new=AsyncMock(return_value=None)
+        ) as resolver,
         patch("bot.events._handle_user_message", new=AsyncMock()),
     ):
         await events.on_message(message)
@@ -317,7 +318,9 @@ async def test_discord_preference_command_uses_shared_pending_confirm():
         "pending_action": pending_action,
     }
 
-    with patch("bot.commands.chat_session.handle_chat_message", new=AsyncMock(return_value=payload)) as handle_mock:
+    with patch(
+        "bot.commands.chat_session.handle_chat_message", new=AsyncMock(return_value=payload)
+    ) as handle_mock:
         await commands.preference_command.callback(ctx, text="keep replies short")
 
     handle_mock.assert_awaited_once_with(
@@ -347,7 +350,9 @@ async def test_discord_preference_command_without_args_uses_shared_chat_session(
     }
 
     with (
-        patch("bot.commands.chat_session.handle_chat_message", new=AsyncMock(return_value=payload)) as handle_mock,
+        patch(
+            "bot.commands.chat_session.handle_chat_message", new=AsyncMock(return_value=payload)
+        ) as handle_mock,
         patch("bot.commands.send_long", new=AsyncMock()) as send_long_mock,
     ):
         await commands.preference_command.callback(ctx, text="")
@@ -377,8 +382,13 @@ async def test_preference_view_apply_and_reject_delegate_to_shared_chat_confirm(
     }
 
     apply_view = views.PreferenceUpdateView(action_data)
-    apply_button = next(child for child in apply_view.children if getattr(child, "label", None) == "Apply")
-    with patch("services.views.confirm_chat_action", new=AsyncMock(return_value={"message": "Preferences updated."})) as confirm_mock:
+    apply_button = next(
+        child for child in apply_view.children if getattr(child, "label", None) == "Apply"
+    )
+    with patch(
+        "services.views.confirm_chat_action",
+        new=AsyncMock(return_value={"message": "Preferences updated."}),
+    ) as confirm_mock:
         await apply_button.callback(interaction)
 
     confirm_mock.assert_awaited_once_with(action_data, source="discord")
@@ -389,8 +399,12 @@ async def test_preference_view_apply_and_reject_delegate_to_shared_chat_confirm(
 
     interaction.response.edit_message.reset_mock()
     reject_view = views.PreferenceUpdateView(action_data)
-    reject_button = next(child for child in reject_view.children if getattr(child, "label", None) == "Reject")
-    with patch("services.views.decline_chat_action", new=AsyncMock(return_value={"message": "Declined."})) as decline_mock:
+    reject_button = next(
+        child for child in reject_view.children if getattr(child, "label", None) == "Reject"
+    )
+    with patch(
+        "services.views.decline_chat_action", new=AsyncMock(return_value={"message": "Declined."})
+    ) as decline_mock:
         await reject_button.callback(interaction)
 
     decline_mock.assert_awaited_once_with(action_data, source="discord")

@@ -134,39 +134,6 @@ async def test_check_reviews_clears_deleted_typed_reminder_before_fetching_due_r
 
 
 @pytest.mark.anyio
-async def test_check_maintenance_forwards_nonempty_context(test_db):
-    with (
-        patch("services.scheduler.pipeline.handle_maintenance", return_value="diag") as handle_mock,
-        patch("services.scheduler._send_maintenance_report", new=AsyncMock()) as send_mock,
-    ):
-        await scheduler._check_maintenance()
-
-    handle_mock.assert_called_once_with()
-    send_mock.assert_awaited_once_with("diag")
-
-
-@pytest.mark.anyio
-async def test_send_maintenance_report_forwards_loop_output_to_mode_report(test_db):
-    with (
-        patch(
-            "services.scheduler.pipeline.call_maintenance_loop",
-            new=AsyncMock(return_value=("REPLY: maintenance summary", [{"action": "update_topic"}])),
-        ) as loop_mock,
-        patch("services.scheduler._send_mode_report", new=AsyncMock()) as report_mock,
-    ):
-        await scheduler._send_maintenance_report("diag")
-
-    loop_mock.assert_awaited_once_with("diag")
-    report_mock.assert_awaited_once_with(
-        mode_label="Knowledge Base Maintenance",
-        icon="🔧",
-        final_result="REPLY: maintenance summary",
-        proposed_actions=[{"action": "update_topic"}],
-        proposal_type="maintenance",
-    )
-
-
-@pytest.mark.anyio
 async def test_send_taxonomy_report_forwards_loop_output_to_mode_report(test_db):
     with (
         patch(
@@ -197,33 +164,3 @@ async def test_check_taxonomy_skips_when_no_topics_found(test_db):
 
     handle_mock.assert_called_once_with()
     taxonomy_loop.assert_not_called()
-
-
-@pytest.mark.anyio
-async def test_check_dedup_skips_when_pending_proposal_exists(test_db):
-    with (
-        patch("services.scheduler.db.get_pending_proposal", return_value={"id": 5}) as pending_mock,
-        patch("services.scheduler.handle_dedup_check", new=AsyncMock()) as dedup_mock,
-    ):
-        await scheduler._check_dedup()
-
-    pending_mock.assert_called_once_with("dedup")
-    dedup_mock.assert_not_called()
-
-
-@pytest.mark.anyio
-async def test_check_dedup_sends_suggestions_for_found_groups(test_db):
-    groups = [{"title": "Group 1", "concept_ids": [1, 2]}]
-
-    with (
-        patch("services.scheduler.db.get_pending_proposal", return_value=None),
-        patch("services.scheduler.handle_dedup_check", new=AsyncMock(return_value=groups)),
-        patch("services.scheduler.db.save_proposal", return_value=12) as save_mock,
-        patch.object(scheduler, "_bot", object()),
-        patch.object(scheduler, "_authorized_user_id", 123),
-        patch("services.scheduler._send_dedup_suggestions", new=AsyncMock()) as send_mock,
-    ):
-        await scheduler._check_dedup()
-
-    save_mock.assert_called_once_with("dedup", groups)
-    send_mock.assert_awaited_once_with(12, groups)

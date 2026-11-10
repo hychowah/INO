@@ -1,8 +1,4 @@
-import pytest
-
 from services.action_contracts import build_action_json_schema, validate_action_contract
-
-pytestmark = pytest.mark.unit
 
 
 def test_validates_missing_required_action_params():

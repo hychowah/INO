@@ -145,7 +145,7 @@ def get_relations(concept_id: int, *, user_id: Optional[str] = None) -> List[Dic
                     AND c.user_id = ?
         ORDER BY cr.created_at DESC
     """,
-                (concept_id, concept_id, concept_id, concept_id, concept_id, uid, uid),
+        (concept_id, concept_id, concept_id, concept_id, concept_id, uid, uid),
     ).fetchall()
     conn.close()
 
@@ -234,7 +234,7 @@ def add_relations_from_assess(
             # Cap check for both concepts
             for cid in (low, high):
                 count = conn.execute(
-                                        """
+                    """
                                         SELECT COUNT(*)
                                         FROM concept_relations cr
                                         JOIN concepts c1 ON c1.id = cr.concept_id_low
@@ -243,7 +243,7 @@ def add_relations_from_assess(
                                             AND c1.user_id = ?
                                             AND c2.user_id = ?
                                         """,
-                                        (cid, cid, uid, uid),
+                    (cid, cid, uid, uid),
                 ).fetchone()[0]
                 if count >= MAX_RELATIONS_PER_CONCEPT:
                     break
@@ -272,7 +272,8 @@ def get_all_relations(*, user_id: Optional[str] = None) -> List[Dict]:
     """Get all concept relationships. Used for graph visualization."""
     uid = user_id or _uid()
     conn = _conn()
-    rows = conn.execute("""
+    rows = conn.execute(
+        """
         SELECT cr.id, cr.concept_id_low, cr.concept_id_high,
                cr.relation_type, cr.note,
                c1.title AS low_title, c2.title AS high_title
@@ -281,61 +282,8 @@ def get_all_relations(*, user_id: Optional[str] = None) -> List[Dict]:
         JOIN concepts c2 ON c2.id = cr.concept_id_high
         WHERE c1.user_id = ? AND c2.user_id = ?
         ORDER BY cr.created_at DESC
-    """, (uid, uid)).fetchall()
-    conn.close()
-
-    return [dict(r) for r in rows]
-
-
-def search_related(concept_id: int, depth: int = 2, *, user_id: Optional[str] = None) -> List[Dict]:
-    """BFS traversal: find concepts within N hops via relationships.
-
-    Returns all concepts reachable within `depth` hops, excluding the
-    starting concept. Each result includes: id, title, mastery_level, hop_count.
-    """
-    if depth < 1:
-        return []
-    uid = user_id or _uid()
-
-    conn = _conn()
-    exists = conn.execute(
-        "SELECT 1 FROM concepts WHERE id = ? AND user_id = ?", (concept_id, uid)
-    ).fetchone()
-    if not exists:
-        conn.close()
-        return []
-
-    rows = conn.execute(
-        """
-        WITH RECURSIVE neighborhood AS (
-            -- Start node
-            SELECT ? AS concept_id, 0 AS hops
-            UNION ALL
-            -- Walk edges (both directions)
-            SELECT
-                CASE WHEN cr.concept_id_low = n.concept_id
-                     THEN cr.concept_id_high
-                     ELSE cr.concept_id_low END AS concept_id,
-                n.hops + 1 AS hops
-            FROM neighborhood n
-            JOIN concept_relations cr
-                ON cr.concept_id_low = n.concept_id
-                OR cr.concept_id_high = n.concept_id
-            JOIN concepts c_low ON c_low.id = cr.concept_id_low
-            JOIN concepts c_high ON c_high.id = cr.concept_id_high
-            WHERE n.hops < ?
-              AND c_low.user_id = ?
-              AND c_high.user_id = ?
-        )
-        SELECT DISTINCT c.id, c.title, c.mastery_level, MIN(n.hops) AS hop_count
-        FROM neighborhood n
-        JOIN concepts c ON c.id = n.concept_id
-        WHERE n.concept_id != ?
-          AND c.user_id = ?
-        GROUP BY c.id
-        ORDER BY hop_count, c.title
     """,
-        (concept_id, depth, uid, uid, concept_id, uid),
+        (uid, uid),
     ).fetchall()
     conn.close()
 

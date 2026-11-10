@@ -17,7 +17,7 @@ from bot.handler import (
     _pending_confirmations,
 )
 from bot.messages import send_discord_result, send_long_with_view
-from services import pipeline, scheduler, state
+from services import scheduler, state
 from services.chat_actions import resolve_lightweight_confirmation
 from services.formatting import truncate_with_suffix
 from services.views import (

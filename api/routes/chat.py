@@ -6,11 +6,9 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
-import config
 import db
 from api.auth import verify_token
 from api.schemas import ChatActionRequest, ChatRequest, ChatResponse, ConfirmRequest
-from services import state
 from services.chat_session import (
     confirm_chat_action,
     decline_chat_action,
@@ -36,11 +34,6 @@ async def chat_bootstrap():
             {"label": "Review", "command": "/review"},
             {"label": "Due", "command": "/due"},
             {"label": "Topics", "command": "/topics"},
-            *(
-                [{"label": "Maintain", "command": "/maintain"}]
-                if config.MAINTENANCE_MODE_ENABLED
-                else []
-            ),
             {"label": "Reorganize", "command": "/reorganize"},
             {"label": "Preference", "command": "/preference "},
         ],
@@ -75,7 +68,9 @@ async def chat_stream(req: ChatRequest):
     async def event_stream():
         yield _sse_event("status", {"message": "Waiting for the learning agent..."})
         try:
-            payload = await handle_chat_message(req.message.strip(), author="solo_user", source="api")
+            payload = await handle_chat_message(
+                req.message.strip(), author="solo_user", source="api"
+            )
             yield _sse_event("done", payload)
         except Exception as e:
             logger.exception("Chat stream endpoint error")

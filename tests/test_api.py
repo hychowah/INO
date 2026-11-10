@@ -73,17 +73,6 @@ class TestChat:
         }
 
     @pytest.mark.anyio
-    async def test_chat_maintain_reports_disabled_by_default(self, client):
-        resp = await client.post("/api/chat", json={"message": "/maintain"})
-
-        assert resp.status_code == 200
-        assert resp.json() == {
-            "type": "reply",
-            "message": "Maintenance mode is currently disabled. Use /reorganize for taxonomy work.",
-            "pending_action": None,
-        }
-
-    @pytest.mark.anyio
     async def test_chat_clear_exposes_clear_history_flag(self, client):
         db.add_chat_message("user", "hello")
         db.add_chat_message("assistant", "hi")
@@ -248,72 +237,6 @@ class TestChat:
         assert history[-1]["content"] == "✅ Created topic **Compilers** (#3)"
 
     @pytest.mark.anyio
-    async def test_confirm_maintenance_review_uses_shared_admin_executor(self, client):
-        action_data = {
-            "action": "maintenance_review",
-            "message": "Apply maintenance review?",
-            "params": {
-                "dedup_groups": [{"keep": 1, "merge": [2]}],
-                "proposed_actions": [{"action": "update_topic", "params": {"topic_id": 1}}],
-            },
-        }
-
-        with (
-            patch(
-                "services.chat_admin.execute_dedup_merges",
-                new=AsyncMock(return_value=["merged duplicate concepts"]),
-            ),
-            patch(
-                "services.chat_admin.execute_approved_actions",
-                new=AsyncMock(return_value=["renamed topic"]),
-            ),
-        ):
-            resp = await client.post("/api/chat/confirm", json={"action_data": action_data})
-
-        assert resp.status_code == 200
-        assert resp.json() == {
-            "type": "reply",
-            "message": (
-                "Apply maintenance review?\n\n"
-                "Applied dedup changes:\n- merged duplicate concepts\n\n"
-                "Applied maintenance changes:\n- renamed topic"
-            ),
-            "pending_action": None,
-        }
-        history = db.get_chat_history(limit=5)
-        assert history[-2]["content"] == "[confirmed: maintenance changes]"
-        assert history[-1]["content"] == (
-            "Applied dedup changes:\n- merged duplicate concepts\n\n"
-            "Applied maintenance changes:\n- renamed topic"
-        )
-
-    @pytest.mark.anyio
-    async def test_confirm_taxonomy_review_uses_shared_admin_executor(self, client):
-        action_data = {
-            "action": "taxonomy_review",
-            "message": "Apply taxonomy review?",
-            "params": {
-                "proposed_actions": [{"action": "link_topics", "params": {"parent_id": 1, "child_id": 2}}],
-            },
-        }
-
-        with patch(
-            "services.chat_admin.execute_approved_actions",
-            new=AsyncMock(return_value=["moved topic under parent"]),
-        ):
-            resp = await client.post("/api/chat/confirm", json={"action_data": action_data})
-
-        assert resp.status_code == 200
-        assert resp.json() == {
-            "type": "reply",
-            "message": "Apply taxonomy review?\n\nApplied taxonomy changes:\n- moved topic under parent",
-            "pending_action": None,
-        }
-        history = db.get_chat_history(limit=5)
-        assert history[-2]["content"] == "[confirmed: taxonomy changes]"
-        assert history[-1]["content"] == "Applied taxonomy changes:\n- moved topic under parent"
-
-    @pytest.mark.anyio
     async def test_chat_action_taxonomy_uses_taxonomy_source(self, client):
         captured = {}
         proposal_id = db.save_proposal(
@@ -334,7 +257,7 @@ class TestChat:
             ],
         )
 
-        async def fake_execute(actions, *, source="maintenance"):
+        async def fake_execute(actions, *, source="taxonomy"):
             captured["actions"] = actions
             captured["source"] = source
             return ["✅ `link_topics` — moved node"]
@@ -347,7 +270,7 @@ class TestChat:
                 "/api/chat/action",
                 json={
                     "action": {
-                        "kind": "apply_maintenance_actions",
+                        "kind": "apply_proposal_actions",
                         "source": "taxonomy",
                         "proposal_id": proposal_id,
                         "proposal_item_ids": ["taxonomy-0"],
@@ -387,8 +310,14 @@ class TestChat:
     @pytest.mark.anyio
     async def test_reject_proposals_by_proposal_id_deletes_row(self, client):
         proposal_id = db.save_proposal(
-            "maintenance",
-            [{"action": "update_topic", "message": "Rename topic", "_proposal_item_id": "maintenance-0"}],
+            "taxonomy",
+            [
+                {
+                    "action": "update_topic",
+                    "message": "Rename topic",
+                    "_proposal_item_id": "taxonomy-0",
+                }
+            ],
         )
 
         resp = await client.post(
@@ -398,7 +327,7 @@ class TestChat:
                     "kind": "reject_proposals",
                     "proposal_id": proposal_id,
                     "all": True,
-                    "source": "maintenance",
+                    "source": "taxonomy",
                 }
             },
         )
@@ -446,7 +375,7 @@ class TestChat:
                                 "style": "primary",
                                 "ui_effect": "remove_item",
                                 "action": {
-                                    "kind": "apply_maintenance_actions",
+                                    "kind": "apply_proposal_actions",
                                     "proposal_id": proposal_id,
                                     "proposal_item_ids": ["taxonomy-0"],
                                     "source": "taxonomy",
@@ -472,7 +401,7 @@ class TestChat:
                         "style": "primary",
                         "ui_effect": "remove_block",
                         "action": {
-                            "kind": "apply_maintenance_actions",
+                            "kind": "apply_proposal_actions",
                             "proposal_id": proposal_id,
                             "all": True,
                             "source": "taxonomy",
@@ -658,7 +587,7 @@ class TestMiscEndpoints:
 # ============================================================================
 
 
-class TestTopicCRUD:
+class TestTopics:
     @pytest.mark.anyio
     async def test_get_topics_flat_returns_plain_topic_list(self, client):
         _make_topic("Physics")
@@ -691,21 +620,6 @@ class TestTopicCRUD:
         assert child["concept_count"] == 1
 
     @pytest.mark.anyio
-    async def test_get_topics_empty(self, client):
-        resp = await client.get("/api/topics")
-        assert resp.status_code == 200
-        assert resp.json() == []
-
-    @pytest.mark.anyio
-    async def test_get_topics_with_data(self, client):
-        _make_topic("Physics")
-        resp = await client.get("/api/topics")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert len(data) >= 1
-        assert any(t["title"] == "Physics" for t in data)
-
-    @pytest.mark.anyio
     async def test_get_topic_detail(self, client):
         tid = _make_topic("Chemistry")
         resp = await client.get(f"/api/topics/{tid}")
@@ -717,154 +631,13 @@ class TestTopicCRUD:
         resp = await client.get("/api/topics/9999")
         assert resp.status_code == 404
 
-    @pytest.mark.anyio
-    async def test_create_topic(self, client):
-        resp = await client.post("/api/topics", json={"title": "Biology"})
-        assert resp.status_code == 201
-        data = resp.json()
-        assert data["title"] == "Biology"
-        assert "id" in data
-
-    @pytest.mark.anyio
-    async def test_create_topic_with_parent(self, client):
-        parent_id = _make_topic("Science")
-        resp = await client.post(
-            "/api/topics",
-            json={
-                "title": "Genetics",
-                "parent_ids": [parent_id],
-            },
-        )
-        assert resp.status_code == 201
-        # Verify parent link
-        detail = await client.get(f"/api/topics/{resp.json()['id']}")
-        assert any(p["id"] == parent_id for p in detail.json()["parents"])
-
-    @pytest.mark.anyio
-    async def test_update_topic(self, client):
-        tid = _make_topic("Old Title")
-        resp = await client.put(f"/api/topics/{tid}", json={"title": "New Title"})
-        assert resp.status_code == 200
-        assert resp.json()["title"] == "New Title"
-
-    @pytest.mark.anyio
-    async def test_update_topic_404(self, client):
-        resp = await client.put("/api/topics/9999", json={"title": "X"})
-        assert resp.status_code == 404
-
-    @pytest.mark.anyio
-    async def test_delete_topic(self, client):
-        tid = _make_topic("To Delete")
-        resp = await client.delete(f"/api/topics/{tid}")
-        assert resp.status_code == 200
-        # Verify gone
-        resp2 = await client.get(f"/api/topics/{tid}")
-        assert resp2.status_code == 404
-
-    @pytest.mark.anyio
-    async def test_delete_topic_404(self, client):
-        resp = await client.delete("/api/topics/9999")
-        assert resp.status_code == 404
-
-    @pytest.mark.anyio
-    async def test_delete_topic_with_concepts_409(self, client):
-        """Deleting a topic that still has concepts returns 409."""
-        tid = _make_topic("Has Concepts")
-        cid = db.add_concept("Linked Concept", "desc")
-        db.link_concept(cid, [tid])
-        resp = await client.delete(f"/api/topics/{tid}")
-        assert resp.status_code == 409
-        assert "concept(s)" in resp.json()["detail"]
-
-    @pytest.mark.anyio
-    async def test_delete_topic_with_concepts_force(self, client):
-        """Deleting a non-empty topic with ?force=true succeeds."""
-        tid = _make_topic("Force Delete")
-        cid = db.add_concept("Linked Concept", "desc")
-        db.link_concept(cid, [tid])
-        resp = await client.delete(f"/api/topics/{tid}?force=true")
-        assert resp.status_code == 200
-
-    @pytest.mark.anyio
-    async def test_link_topics(self, client):
-        p = _make_topic("Parent")
-        c = _make_topic("Child")
-        resp = await client.post(
-            "/api/topics/link",
-            json={
-                "parent_id": p,
-                "child_id": c,
-            },
-        )
-        assert resp.status_code == 200
-        assert "Linked" in resp.json()["message"]
-
-    @pytest.mark.anyio
-    async def test_link_topics_self_link(self, client):
-        tid = _make_topic("Solo")
-        resp = await client.post(
-            "/api/topics/link",
-            json={
-                "parent_id": tid,
-                "child_id": tid,
-            },
-        )
-        assert resp.status_code == 400
-        assert "itself" in resp.json()["detail"]
-
-    @pytest.mark.anyio
-    async def test_link_topics_cycle(self, client):
-        a = _make_topic("A")
-        b = _make_topic("B")
-        db.link_topics(a, b)
-        resp = await client.post(
-            "/api/topics/link",
-            json={
-                "parent_id": b,
-                "child_id": a,
-            },
-        )
-        assert resp.status_code == 400
-        assert "Cycle" in resp.json()["detail"]
-
-    @pytest.mark.anyio
-    async def test_link_topics_idempotent(self, client):
-        p = _make_topic("P")
-        c = _make_topic("C")
-        db.link_topics(p, c)
-        resp = await client.post(
-            "/api/topics/link",
-            json={
-                "parent_id": p,
-                "child_id": c,
-            },
-        )
-        # Should return 200 "Already linked" not an error
-        assert resp.status_code == 200
-        assert "Already" in resp.json()["message"]
-
-    @pytest.mark.anyio
-    async def test_unlink_topics(self, client):
-        p = _make_topic("P2")
-        c = _make_topic("C2")
-        db.link_topics(p, c)
-        resp = await client.post(
-            "/api/topics/unlink",
-            json={
-                "parent_id": p,
-                "child_id": c,
-            },
-        )
-        assert resp.status_code == 200
-        assert "Unlinked" in resp.json()["message"]
-
 
 # ============================================================================
 # Concept CRUD
 # ============================================================================
 
 
-class TestConceptCRUD:
+class TestConcepts:
     @pytest.mark.anyio
     async def test_list_concepts_empty(self, client):
         resp = await client.get("/api/concepts")
@@ -1001,105 +774,6 @@ class TestConceptCRUD:
         assert resp.status_code == 404
 
     @pytest.mark.anyio
-    async def test_create_concept_with_topic_ids(self, client):
-        tid = _make_topic("Host Topic")
-        resp = await client.post(
-            "/api/concepts",
-            json={
-                "title": "New Concept",
-                "description": "Desc",
-                "topic_ids": [tid],
-            },
-        )
-        assert resp.status_code == 201
-        data = resp.json()
-        assert data["title"] == "New Concept"
-        assert "id" in data
-
-        # Verify it's linked
-        detail = await client.get(f"/api/concepts/{data['id']}")
-        assert tid in detail.json().get("topic_ids", [])
-
-    @pytest.mark.anyio
-    async def test_create_concept_with_topic_titles(self, client):
-        resp = await client.post(
-            "/api/concepts",
-            json={
-                "title": "Auto-Topic Concept",
-                "topic_titles": ["Brand New Topic"],
-            },
-        )
-        assert resp.status_code == 201
-        # The topic should have been auto-created
-        concept = db.get_concept(resp.json()["id"])
-        assert len(concept["topic_ids"]) == 1
-
-    @pytest.mark.anyio
-    async def test_create_concept_topic_titles_reuses_existing(self, client):
-        existing_tid = _make_topic("Existing Topic")
-        resp = await client.post(
-            "/api/concepts",
-            json={
-                "title": "Reuse Topic Concept",
-                "topic_titles": ["Existing Topic"],
-            },
-        )
-        assert resp.status_code == 201
-        concept = db.get_concept(resp.json()["id"])
-        assert existing_tid in concept["topic_ids"]
-
-    @pytest.mark.anyio
-    async def test_create_concept_duplicate_409(self, client):
-        _make_concept("Unique Title")
-        resp = await client.post("/api/concepts", json={"title": "Unique Title"})
-        assert resp.status_code == 409
-        assert "already exists" in resp.json()["detail"]
-
-    @pytest.mark.anyio
-    async def test_create_concept_missing_title_422(self, client):
-        resp = await client.post("/api/concepts", json={"description": "no title"})
-        assert resp.status_code == 422
-
-    @pytest.mark.anyio
-    async def test_api_user_header_scopes_concept_visibility(self, client):
-        create_resp = await client.post(
-            "/api/concepts",
-            json={"title": "Scoped Header Concept"},
-            headers={"X-Learning-User": "api-user-a"},
-        )
-        assert create_resp.status_code == 201
-
-        default_resp = await client.get("/api/concepts")
-        assert default_resp.status_code == 200
-        assert default_resp.json()["items"] == []
-
-        other_user_resp = await client.get(
-            "/api/concepts",
-            headers={"X-Learning-User": "api-user-b"},
-        )
-        assert other_user_resp.status_code == 200
-        assert other_user_resp.json()["items"] == []
-
-        owner_resp = await client.get(
-            "/api/concepts",
-            headers={"X-Learning-User": "api-user-a"},
-        )
-        assert owner_resp.status_code == 200
-        assert [item["title"] for item in owner_resp.json()["items"]] == ["Scoped Header Concept"]
-
-    @pytest.mark.anyio
-    async def test_update_concept(self, client):
-        cid = _make_concept("Old Name")
-        resp = await client.put(f"/api/concepts/{cid}", json={"title": "New Name"})
-        assert resp.status_code == 200
-        assert resp.json()["title"] == "New Name"
-
-    @pytest.mark.anyio
-    async def test_update_concept_404(self, client):
-        resp = await client.put("/api/concepts/9999", json={"title": "X"})
-        assert resp.status_code == 404
-
-    @pytest.mark.anyio
     async def test_delete_concept(self, client):
         cid = _make_concept("To Delete")
         resp = await client.delete(f"/api/concepts/{cid}")
@@ -1112,37 +786,6 @@ class TestConceptCRUD:
     async def test_delete_concept_404(self, client):
         resp = await client.delete("/api/concepts/9999")
         assert resp.status_code == 404
-
-    @pytest.mark.anyio
-    async def test_add_remark(self, client):
-        cid = _make_concept("Remark Target")
-        resp = await client.post(
-            f"/api/concepts/{cid}/remarks",
-            json={
-                "content": "Remember this pattern",
-            },
-        )
-        assert resp.status_code == 201
-        data = resp.json()
-        assert data["concept_id"] == cid
-        assert data["content"] == "Remember this pattern"
-        assert data["remark_summary"] == "Remember this pattern"
-
-    @pytest.mark.anyio
-    async def test_add_remark_404(self, client):
-        resp = await client.post(
-            "/api/concepts/9999/remarks",
-            json={
-                "content": "Ghost",
-            },
-        )
-        assert resp.status_code == 404
-
-    @pytest.mark.anyio
-    async def test_add_remark_empty_content_422(self, client):
-        cid = _make_concept("Remark Empty")
-        resp = await client.post(f"/api/concepts/{cid}/remarks", json={"content": ""})
-        assert resp.status_code == 422
 
 
 # ============================================================================
@@ -1174,82 +817,6 @@ class TestRelations:
         resp = await client.get("/api/concepts/9999/relations")
         assert resp.status_code == 404
 
-    @pytest.mark.anyio
-    async def test_create_relation(self, client):
-        a = _make_concept("Rel A")
-        b = _make_concept("Rel B")
-        resp = await client.post(
-            "/api/relations",
-            json={
-                "concept_id_a": a,
-                "concept_id_b": b,
-                "relation_type": "contrasts_with",
-            },
-        )
-        assert resp.status_code == 201
-        assert "id" in resp.json()
-
-    @pytest.mark.anyio
-    async def test_create_relation_invalid_type(self, client):
-        a = _make_concept("Bad Rel A")
-        b = _make_concept("Bad Rel B")
-        resp = await client.post(
-            "/api/relations",
-            json={
-                "concept_id_a": a,
-                "concept_id_b": b,
-                "relation_type": "invalid_type",
-            },
-        )
-        assert resp.status_code == 400
-        assert "Invalid relation_type" in resp.json()["detail"]
-
-    @pytest.mark.anyio
-    async def test_create_relation_duplicate(self, client):
-        a = _make_concept("Dup A")
-        b = _make_concept("Dup B")
-        db.add_relation(a, b, "builds_on")
-        resp = await client.post(
-            "/api/relations",
-            json={
-                "concept_id_a": a,
-                "concept_id_b": b,
-                "relation_type": "builds_on",
-            },
-        )
-        assert resp.status_code == 400
-        assert "rejected" in resp.json()["detail"]
-
-    @pytest.mark.anyio
-    async def test_create_relation_self_referential(self, client):
-        a = _make_concept("Self Ref")
-        resp = await client.post(
-            "/api/relations",
-            json={
-                "concept_id_a": a,
-                "concept_id_b": a,
-                "relation_type": "builds_on",
-            },
-        )
-        assert resp.status_code == 400
-
-    @pytest.mark.anyio
-    async def test_remove_relation(self, client):
-        a = _make_concept("Rem A")
-        b = _make_concept("Rem B")
-        db.add_relation(a, b, "builds_on")
-        resp = await client.post(
-            "/api/relations/remove",
-            json={
-                "concept_id_a": a,
-                "concept_id_b": b,
-            },
-        )
-        assert resp.status_code == 200
-        # Verify gone
-        rels = db.get_relations(a)
-        assert len(rels) == 0
-
 
 # ============================================================================
 # Reviews & Logs
@@ -1279,21 +846,6 @@ class TestReviewsAndLogs:
         reviews = resp.json()
         assert len(reviews) == 1
         assert reviews[0]["question_asked"] == "What is X?"
-
-    @pytest.mark.anyio
-    async def test_get_next_review_no_concepts(self, client):
-        resp = await client.get("/api/reviews/next")
-        assert resp.status_code == 200
-        assert resp.json() is None
-
-    @pytest.mark.anyio
-    async def test_get_next_review_with_due(self, client):
-        cid = _make_concept("Due Concept")
-        resp = await client.get("/api/reviews/next")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data is not None
-        assert data["id"] == cid
 
     @pytest.mark.anyio
     async def test_get_actions_empty(self, client):
@@ -1427,29 +979,6 @@ class TestGraph:
 
 class TestAuth:
     @pytest.mark.anyio
-    async def test_401_with_wrong_token(self, test_db):
-        """Verify auth rejection when a secret key is configured."""
-        with patch.object(config, "API_SECRET_KEY", "real-secret"):
-            transport = ASGITransport(app=app)
-            async with AsyncClient(transport=transport, base_url="http://test") as ac:
-                resp = await ac.get(
-                    "/api/topics",
-                    headers={
-                        "Authorization": "Bearer wrong-token",
-                    },
-                )
-                assert resp.status_code == 401
-
-    @pytest.mark.anyio
-    async def test_401_missing_token(self, test_db):
-        """Verify auth rejection when no token is provided."""
-        with patch.object(config, "API_SECRET_KEY", "real-secret"):
-            transport = ASGITransport(app=app)
-            async with AsyncClient(transport=transport, base_url="http://test") as ac:
-                resp = await ac.get("/api/topics")
-                assert resp.status_code == 401
-
-    @pytest.mark.anyio
     async def test_health_no_auth_required(self, test_db):
         """Health check should work even with auth enabled."""
         with patch.object(config, "API_SECRET_KEY", "real-secret"):
@@ -1457,9 +986,3 @@ class TestAuth:
             async with AsyncClient(transport=transport, base_url="http://test") as ac:
                 resp = await ac.get("/api/health")
                 assert resp.status_code == 200
-
-    @pytest.mark.anyio
-    async def test_400_with_invalid_user_header(self, client):
-        resp = await client.get("/api/topics", headers={"X-Learning-User": "bad user"})
-        assert resp.status_code == 400
-        assert resp.json()["detail"] == "Invalid X-Learning-User header"

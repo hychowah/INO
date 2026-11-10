@@ -1,27 +1,19 @@
 [project]
-requires-python = ">=3.10"
+name = "ino"
+requires-python = ">=3.11"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
-addopts = "-n 4 --dist loadfile --tb=short"
-markers = [
-    "unit: pure logic, no DB or network",
-    "integration: requires DB or async infrastructure",
-    "slow: network or heavy I/O",
-    "xdist_group(name): keep related tests on the same xdist worker",
-]
-
-[tool.coverage.run]
-omit = ["tests/*", "scripts/*", "venv/*"]
+addopts = "-n auto --tb=short"
+filterwarnings = ["ignore::DeprecationWarning:discord.*"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]
 
 [tool.ruff.lint.per-file-ignores]
 "db/__init__.py" = ["F401"]
-"scripts/**" = ["E501"]

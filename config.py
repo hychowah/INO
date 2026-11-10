@@ -59,22 +59,8 @@ COMMAND_TIMEOUT = 120
 # Review scheduler interval (minutes)
 REVIEW_CHECK_INTERVAL_MINUTES = 15
 
-# Maintenance and background scheduler intervals (hours)
-MAINTENANCE_MODE_ENABLED = os.environ.get("LEARN_ENABLE_MAINTENANCE", "0").lower() in {
-    "1",
-    "true",
-    "yes",
-    "on",
-}
-DEDUP_MODE_ENABLED = os.environ.get("LEARN_ENABLE_DEDUP", "0").lower() in {
-    "1",
-    "true",
-    "yes",
-    "on",
-}
-MAINTENANCE_INTERVAL_HOURS = max(1, int(os.environ.get("LEARN_MAINTENANCE_INTERVAL_HOURS", "168")))
+# Background scheduler intervals (hours)
 TAXONOMY_INTERVAL_HOURS = max(1, int(os.environ.get("LEARN_TAXONOMY_INTERVAL_HOURS", "168")))
-DEDUP_INTERVAL_HOURS = max(1, int(os.environ.get("LEARN_DEDUP_INTERVAL_HOURS", "168")))
 BACKUP_INTERVAL_HOURS = max(1, int(os.environ.get("LEARN_BACKUP_INTERVAL_HOURS", "24")))
 PROPOSAL_CLEANUP_INTERVAL_HOURS = max(
     1, int(os.environ.get("LEARN_PROPOSAL_CLEANUP_INTERVAL_HOURS", "24"))
@@ -98,7 +84,6 @@ QUIZ_STALENESS_TIMEOUT_MINUTES = int(os.environ.get("LEARN_QUIZ_STALENESS_TIMEOU
 REVIEW_REMINDER_MAX = int(os.environ.get("LEARN_REVIEW_REMINDER_MAX", "3"))
 
 # Graph visualization — max concept nodes before filtering
-MAX_GRAPH_NODES = int(os.environ.get("LEARN_MAX_GRAPH_NODES", "500"))
 
 # Spaced repetition interval exponent.
 # Interval formula: interval_days = exp(mastery_score * SR_INTERVAL_EXPONENT)
@@ -129,10 +114,8 @@ VECTOR_STORE_PATH = Path(
 EMBEDDING_MODEL = os.environ.get("LEARN_EMBEDDING_MODEL", "all-mpnet-base-v2")
 
 # Default search limit for vector queries
-VECTOR_SEARCH_LIMIT = int(os.environ.get("LEARN_VECTOR_SEARCH_LIMIT", "10"))
 
 # Similarity thresholds (cosine similarity, 0.0–1.0)
-SIMILARITY_THRESHOLD_DEDUP = float(os.environ.get("LEARN_SIM_DEDUP", "0.92"))
 SIMILARITY_THRESHOLD_RELATION = float(os.environ.get("LEARN_SIM_RELATION", "0.5"))
 
 # ============================================================================
@@ -231,15 +214,7 @@ def print_config():
         print(f"  Reasoning Model: {REASONING_LLM_MODEL}")
         print(f"  Reasoning URL  : {REASONING_LLM_BASE_URL}")
     print(f"  Review Interval: {REVIEW_CHECK_INTERVAL_MINUTES} min")
-    if MAINTENANCE_MODE_ENABLED:
-        print(f"  Maintenance    : {MAINTENANCE_INTERVAL_HOURS} h")
-    else:
-        print("  Maintenance    : disabled")
     print(f"  Taxonomy       : {TAXONOMY_INTERVAL_HOURS} h")
-    if DEDUP_MODE_ENABLED:
-        print(f"  Dedup          : {DEDUP_INTERVAL_HOURS} h")
-    else:
-        print("  Dedup          : disabled")
     print(f"  Backup         : {BACKUP_INTERVAL_HOURS} h")
     print(f"  Session Timeout: {SESSION_TIMEOUT_MINUTES} min")
     print(f"  API           : http://{API_HOST}:{API_PORT}")

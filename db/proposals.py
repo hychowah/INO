@@ -56,7 +56,8 @@ def get_proposal(proposal_id: int, *, user_id: str | None = None) -> dict | None
     conn = _conn()
     try:
         row = conn.execute(
-            "SELECT id, user_id, proposal_type, payload, discord_message_id, created_at, expires_at "
+            "SELECT id, user_id, proposal_type, payload, discord_message_id, "
+            "created_at, expires_at "
             "FROM pending_proposals WHERE id = ? AND user_id = ?",
             (proposal_id, uid),
         ).fetchone()
@@ -66,7 +67,9 @@ def get_proposal(proposal_id: int, *, user_id: str | None = None) -> dict | None
         expires_at = datetime.strptime(row["expires_at"], "%Y-%m-%d %H:%M:%S")
         if datetime.now() > expires_at:
             # Expired — clean up
-            conn.execute("DELETE FROM pending_proposals WHERE id = ? AND user_id = ?", (proposal_id, uid))
+            conn.execute(
+                "DELETE FROM pending_proposals WHERE id = ? AND user_id = ?", (proposal_id, uid)
+            )
             conn.commit()
             return None
         return {
@@ -90,7 +93,8 @@ def get_pending_proposal(proposal_type: str, *, user_id: str | None = None) -> d
     now = _now_iso()
     try:
         row = conn.execute(
-            "SELECT id, user_id, proposal_type, payload, discord_message_id, created_at, expires_at "
+            "SELECT id, user_id, proposal_type, payload, discord_message_id, "
+            "created_at, expires_at "
             "FROM pending_proposals WHERE user_id = ? AND proposal_type = ? AND expires_at > ? "
             "ORDER BY created_at DESC LIMIT 1",
             (uid, proposal_type, now),
@@ -136,7 +140,9 @@ def delete_proposal(proposal_id: int, *, user_id: str | None = None):
     """Delete a proposal (after execution or rejection)."""
     uid = user_id or _uid()
     with _connection() as conn:
-        conn.execute("DELETE FROM pending_proposals WHERE id = ? AND user_id = ?", (proposal_id, uid))
+        conn.execute(
+            "DELETE FROM pending_proposals WHERE id = ? AND user_id = ?", (proposal_id, uid)
+        )
     logger.info(f"Deleted proposal #{proposal_id} for user {uid}")
 
 

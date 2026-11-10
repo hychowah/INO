@@ -8,17 +8,12 @@ This file is now ~300 lines of pure orchestration.
 import json
 import logging
 import re
-import uuid
-from datetime import datetime
 from typing import Any
 
 import db
 from services import context as ctx
-from services import llm_runtime
-from services import state, tools
-from services.llm import LLMError
+from services import llm_runtime, tools
 from services.parser import (
-    extract_fetch_params,
     parse_llm_response,
 )
 from services.repair import repair_action
@@ -27,7 +22,6 @@ logger = logging.getLogger("pipeline")
 
 
 MAX_FETCH_ITERATIONS = 3
-MAX_MAINTENANCE_ACTIONS = 5
 MAX_TAXONOMY_ACTIONS = 15
 DEFAULT_CONTINUATION_CONTEXT_LIMIT = 1500
 
@@ -42,20 +36,6 @@ _QUIZ_CLEARING_ACTIONS = frozenset(
         "suggest_topic",
         "add_topic",
         "remark",
-    }
-)
-
-# Actions that maintenance can execute without user confirmation.
-# Everything else is collected as a proposal for the user to approve.
-SAFE_MAINTENANCE_ACTIONS = frozenset(
-    {
-        "link_concept",  # fix untagged concepts
-        "link_topics",  # fix orphan subtopics / reparent
-        "delete_topic",  # remove empty topics
-        "add_topic",  # create grouping parent topics
-        "remark",  # add notes
-        "fetch",  # data retrieval
-        "list_topics",  # read-only
     }
 )
 
@@ -139,7 +119,9 @@ async def execute_action(action_data: dict) -> str:
                 f"| anchor={db.get_session('quiz_anchor_concept_id')!r} "
                 f"active_ids={db.get_session('active_concept_ids')!r}"
             )
-            return f"REPLY: {message}" if message else "REPLY: (assessment skipped -- no active quiz)"
+            return (
+                f"REPLY: {message}" if message else "REPLY: (assessment skipped -- no active quiz)"
+            )
 
     msg_type, result = tools.execute_action(action, params)
 
@@ -227,17 +209,6 @@ async def execute_llm_response(user_input: str, llm_response: str, mode: str = "
 # ============================================================================
 
 
-def handle_maintenance() -> str | None:
-    """Run DB diagnostics and return diagnostic context string.
-    Returns None if no issues found."""
-    maint_context = ctx.build_maintenance_context()
-
-    if "No issues found" in maint_context:
-        return None
-
-    return maint_context
-
-
 async def call_action_loop(
     mode: str,
     safe_actions: frozenset,
@@ -247,7 +218,7 @@ async def call_action_loop(
     continuation_context_limit: int = DEFAULT_CONTINUATION_CONTEXT_LIMIT,
     action_journal: list[dict[str, Any]] | None = None,
 ) -> tuple[str, list[dict]]:
-    """Generic LLM action loop for semi-autonomous modes (maintenance, taxonomy, etc.).
+    """Generic LLM action loop for semi-autonomous modes (taxonomy).
 
     Iterates up to *max_actions* times.  On each iteration the LLM receives
     the accumulated action log and the remaining budget.  Safe actions are
@@ -260,7 +231,7 @@ async def call_action_loop(
     actions_taken: list[str] = []
     proposed_actions: list[dict] = []
 
-    source = mode.split("-")[0]  # "maintenance", "taxonomy", etc.
+    source = mode.split("-")[0]  # "taxonomy"
     tools.set_action_source(source)
 
     stable_session = None
@@ -399,42 +370,6 @@ async def call_action_loop(
     return f"REPLY: {final_msg}", proposed_actions
 
 
-async def call_maintenance_loop(
-    diagnostic_context: str, user_id: str = "default"
-) -> tuple[str, list[dict]]:
-    """Run the maintenance LLM in a loop, executing up to MAX_MAINTENANCE_ACTIONS.
-
-    Safe actions (link_concept, delete_topic for empty topics, remark) execute
-    immediately. Destructive actions (delete_concept, unlink_concept, update_concept)
-    are collected as proposals for user confirmation via Discord buttons.
-
-    Returns:
-        (report_text, proposed_actions) — report_text is the REPLY: prefixed summary,
-        proposed_actions is a list of action dicts needing user approval.
-
-    Args:
-        user_id: User identifier for multi-user support. Currently unused.
-    """
-    preamble = (
-        "Triage these DB issues and fix what you can.\n\n"
-        "**Note:** Destructive actions (delete_concept, unlink_concept) will be "
-        "proposed to the user for approval rather than executed immediately. "
-        "Do NOT attempt to merge duplicate concepts — that is handled by a "
-        "separate dedup sub-agent.\n\n"
-        "**IMPORTANT:** Do NOT use update_concept to change mastery_level, "
-        "interval_days, next_review_at, ease_factor, or review_count. "
-        "Scores are managed exclusively by the assess action during quiz sessions. "
-        "For struggling concepts, add remarks or suggest splitting — never adjust scores."
-    )
-    return await call_action_loop(
-        mode="maintenance",
-        safe_actions=SAFE_MAINTENANCE_ACTIONS,
-        max_actions=MAX_MAINTENANCE_ACTIONS,
-        context=diagnostic_context,
-        preamble=preamble,
-    )
-
-
 async def call_taxonomy_loop(
     taxonomy_context: str,
     max_actions: int = MAX_TAXONOMY_ACTIONS,
@@ -475,12 +410,8 @@ async def call_taxonomy_loop(
 def handle_taxonomy() -> str | None:
     """Build taxonomy context. Returns the context string for use in call_taxonomy_loop().
 
-    Unlike handle_maintenance(), this returns the context itself so the caller
-    (scheduler or /reorganize command) can pass it to call_taxonomy_loop() async.
     Returns None if there are no topics yet.
     """
     if not db.get_topic_map():
         return None
     return ctx.build_taxonomy_context()
-
-

@@ -1,7 +1,6 @@
 """Discord UI views for confirmation flows and quiz actions."""
 
 import logging
-from datetime import datetime
 from typing import Awaitable, Callable
 
 import discord
@@ -9,10 +8,9 @@ import discord
 import db
 from services import state
 from services.chat_actions import resolve_lightweight_confirmation
-from services.chat_quiz import build_quiz_followup_prompt
 from services.chat_session import confirm_chat_action, decline_chat_action, handle_chat_action
-from services.formatting import format_quiz_metadata, truncate_for_discord, truncate_with_suffix
-from services.review_state import get_pending_review, register_interactive_review_delivery
+from services.formatting import truncate_for_discord, truncate_with_suffix
+from services.review_state import register_interactive_review_delivery
 
 logger = logging.getLogger("views")
 
@@ -125,88 +123,6 @@ class _ProposalDecisionView(discord.ui.View):
             self.decisions[index] = approved
 
 
-class DedupConfirmView(_ProposalDecisionView):
-    """View with per-group approve/reject buttons plus bulk actions."""
-
-    def __init__(self, proposal_id: int, groups: list[dict]):
-        super().__init__(proposal_id)
-        self.groups = groups
-        self._initialize_decisions(len(groups))
-        self._add_indexed_decision_buttons(
-            item_count=len(groups),
-            custom_id_prefix="dedup",
-            on_single_decide=self._apply_group_decision,
-            on_bulk_decide=self._apply_all_group_decisions,
-        )
-
-    async def _finalize(self, interaction: discord.Interaction):
-        if self._pending_decisions():
-            return
-
-        approved_ids = self._decision_item_ids("dedup", approved=True)
-        rejected_ids = self._decision_item_ids("dedup", approved=False)
-        result_parts = await self._run_decision_payloads(
-            approved_payload={
-                "kind": "apply_dedup_groups",
-                "proposal_id": self.proposal_id,
-                "proposal_item_ids": approved_ids,
-            }
-            if approved_ids
-            else None,
-            rejected_payload={
-                "kind": "reject_proposals",
-                "proposal_id": self.proposal_id,
-                "proposal_item_ids": rejected_ids,
-                "source": "dedup",
-            }
-            if rejected_ids
-            else None,
-        )
-        await self._render_decision_result(
-            interaction,
-            result_parts=result_parts,
-            empty_message="No merges executed.",
-        )
-
-    def _get_status_text(self) -> str:
-        lines = []
-        for index, group in enumerate(self.groups):
-            keep_concept = db.get_concept(group["keep"])
-            keep_title = keep_concept["title"] if keep_concept else f"#{group['keep']}"
-            decision = self.decisions.get(index)
-            if decision is True:
-                status = "✅ Approved"
-            elif decision is False:
-                status = "❌ Rejected"
-            else:
-                status = "⏳ Pending"
-            lines.append(f"**{index + 1}.** {keep_title} — {status}")
-        return "\n".join(lines)
-
-    async def _apply_group_decision(
-        self,
-        interaction: discord.Interaction,
-        group_idx: int,
-        approved: bool,
-    ):
-        self.decisions[group_idx] = approved
-        status = self._get_status_text()
-        await interaction.response.edit_message(
-            content=truncate_for_discord(f"🔄 **Dedup Proposals**\n\n{status}"),
-            view=self,
-        )
-        await self._finalize(interaction)
-
-    async def _apply_all_group_decisions(
-        self,
-        interaction: discord.Interaction,
-        approved: bool,
-    ):
-        self._set_all_decisions(approved)
-        await interaction.response.defer()
-        await self._finalize(interaction)
-
-
 class _BulkDecisionButton(discord.ui.Button):
     def __init__(
         self,
@@ -263,7 +179,7 @@ class ProposedActionsView(_ProposalDecisionView):
         proposal_id: int,
         actions: list[dict],
         *,
-        source: str = "maintenance",
+        source: str = "taxonomy",
     ):
         super().__init__(proposal_id)
         self.actions = actions
@@ -272,7 +188,7 @@ class ProposedActionsView(_ProposalDecisionView):
         self._finalizing = False
         self._add_indexed_decision_buttons(
             item_count=len(actions),
-            custom_id_prefix="maint",
+            custom_id_prefix="proposal",
             on_single_decide=self._apply_action_decision,
             on_bulk_decide=self._apply_all_action_decisions,
         )
@@ -286,7 +202,7 @@ class ProposedActionsView(_ProposalDecisionView):
         rejected_ids = self._decision_item_ids(self.source, approved=False)
         result_parts = await self._run_decision_payloads(
             approved_payload={
-                "kind": "apply_maintenance_actions",
+                "kind": "apply_proposal_actions",
                 "proposal_id": self.proposal_id,
                 "proposal_item_ids": approved_ids,
                 "source": self.source,
@@ -616,7 +532,9 @@ class _QuizDoneButton(discord.ui.Button):
 class QuizQuestionView(_SingleUseQuizView):
     """Optional button shown with quiz questions: allows skipping if eligible."""
 
-    def __init__(self, concept_id: int, message_handler: Callable[..., Awaitable], show_skip: bool = True):
+    def __init__(
+        self, concept_id: int, message_handler: Callable[..., Awaitable], show_skip: bool = True
+    ):
         super().__init__()
         self.concept_id = concept_id
         self.message_handler = message_handler
@@ -715,7 +633,9 @@ class PreferenceUpdateView(_LightweightConfirmView):
                 label="Apply",
                 style=discord.ButtonStyle.success,
                 emoji="✅",
-                on_click=lambda interaction: self._resolve_preference_action(interaction, approve=True),
+                on_click=lambda interaction: self._resolve_preference_action(
+                    interaction, approve=True
+                ),
             )
         )
         self.add_item(
@@ -723,7 +643,9 @@ class PreferenceUpdateView(_LightweightConfirmView):
                 label="Reject",
                 style=discord.ButtonStyle.danger,
                 emoji="❌",
-                on_click=lambda interaction: self._resolve_preference_action(interaction, approve=False),
+                on_click=lambda interaction: self._resolve_preference_action(
+                    interaction, approve=False
+                ),
             )
         )
 

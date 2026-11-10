@@ -1,6 +1,6 @@
-import db.chat
 import pytest
 
+import db.chat
 from services import state
 
 
@@ -18,7 +18,10 @@ def _release_pipeline_lock_after_test(test_db):
 @pytest.mark.anyio
 async def test_pipeline_serialized_releases_lock_on_exception():
     assert not state.PIPELINE_LOCK.locked()
-    assert db.chat.get_session_lease(state.PIPELINE_LEASE_KEY, user_id=state.PIPELINE_LEASE_SCOPE) is None
+    assert (
+        db.chat.get_session_lease(state.PIPELINE_LEASE_KEY, user_id=state.PIPELINE_LEASE_SCOPE)
+        is None
+    )
 
     with pytest.raises(RuntimeError):
         async with state.pipeline_serialized(poll_interval=0):
@@ -32,7 +35,10 @@ async def test_pipeline_serialized_releases_lock_on_exception():
             raise RuntimeError("boom")
 
     assert not state.PIPELINE_LOCK.locked()
-    assert db.chat.get_session_lease(state.PIPELINE_LEASE_KEY, user_id=state.PIPELINE_LEASE_SCOPE) is None
+    assert (
+        db.chat.get_session_lease(state.PIPELINE_LEASE_KEY, user_id=state.PIPELINE_LEASE_SCOPE)
+        is None
+    )
 
 
 def test_pipeline_serialized_nowait_reports_busy_without_releasing_foreign_lock():
@@ -49,7 +55,10 @@ def test_pipeline_serialized_nowait_reports_busy_without_releasing_foreign_lock(
             assert state.PIPELINE_LOCK.locked()
 
     assert not state.PIPELINE_LOCK.locked()
-    assert db.chat.get_session_lease(state.PIPELINE_LEASE_KEY, user_id=state.PIPELINE_LEASE_SCOPE) is None
+    assert (
+        db.chat.get_session_lease(state.PIPELINE_LEASE_KEY, user_id=state.PIPELINE_LEASE_SCOPE)
+        is None
+    )
 
 
 def test_pipeline_serialized_nowait_rejects_busy_durable_lease():

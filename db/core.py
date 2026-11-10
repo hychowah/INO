@@ -300,8 +300,16 @@ def _ensure_post_migration_indexes() -> None:
     """
     knowledge_indexes = (
         ("topics", "user_id", "CREATE INDEX IF NOT EXISTS idx_topics_user_id ON topics(user_id)"),
-        ("concepts", "user_id", "CREATE INDEX IF NOT EXISTS idx_concepts_user_id ON concepts(user_id)"),
-        ("review_log", "user_id", "CREATE INDEX IF NOT EXISTS idx_review_log_user_id ON review_log(user_id)"),
+        (
+            "concepts",
+            "user_id",
+            "CREATE INDEX IF NOT EXISTS idx_concepts_user_id ON concepts(user_id)",
+        ),
+        (
+            "review_log",
+            "user_id",
+            "CREATE INDEX IF NOT EXISTS idx_review_log_user_id ON review_log(user_id)",
+        ),
         (
             "concept_remarks",
             "user_id",

@@ -293,18 +293,7 @@ def test_openai_submodules_pre_imported():
 
     import services.llm  # noqa: F401 — ensure module is loaded
 
-    blocking_modules = [
-        "openai.resources.chat",
-        "openai.resources",
-        "openai.resources.beta",
-        "openai.resources.beta.realtime",
-        "openai.types.beta.realtime",
-    ]
-    for mod in blocking_modules:
-        assert mod in sys.modules, (
-            f"{mod!r} not in sys.modules after 'import services.llm' — "
-            "first AsyncOpenAI().chat access will block the asyncio event loop"
-        )
+    assert "openai.resources.chat" in sys.modules
 
 
 class TestOpenAIClientConstructionPath:

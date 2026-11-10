@@ -1,5 +1,5 @@
-from dataclasses import dataclass
 import logging
+from dataclasses import dataclass
 from typing import Awaitable, Callable
 
 import db
@@ -82,7 +82,11 @@ async def run_learn_turn(
     msg_type, reply = process_output(final_result)
 
     assess_meta = None
-    if action_data and action_data.get("action", "").lower().strip() == "assess" and "⚠️" not in (reply or ""):
+    if (
+        action_data
+        and action_data.get("action", "").lower().strip() == "assess"
+        and "⚠️" not in (reply or "")
+    ):
         concept_id = db.get_session("last_assess_concept_id")
         quality = db.get_session("last_assess_quality")
         if concept_id and quality:

@@ -23,7 +23,7 @@ def _isolated_prompt_db(test_db):
 
 def test_skill_files_exist():
     """All expected skill files exist in data/skills/."""
-    expected = ["core", "quiz", "knowledge", "maintenance"]
+    expected = ["core", "quiz", "knowledge", "taxonomy"]
     for name in expected:
         path = SKILLS_DIR / f"{name}.md"
         assert path.exists(), f"Missing skill file: {path}"
@@ -31,7 +31,7 @@ def test_skill_files_exist():
 
 def test_skill_files_have_content():
     """Each skill file is non-empty and has reasonable size."""
-    for name in ["core", "quiz", "knowledge", "maintenance"]:
+    for name in ["core", "quiz", "knowledge", "taxonomy"]:
         path = SKILLS_DIR / f"{name}.md"
         content = path.read_text(encoding="utf-8")
         assert len(content) > 100, f"{name}.md is suspiciously small ({len(content)} chars)"
@@ -78,10 +78,6 @@ def test_mode_to_skill_set_review():
     assert _mode_to_skill_set("review-check") == "review"
 
 
-def test_mode_to_skill_set_maintenance():
-    assert _mode_to_skill_set("maintenance") == "maintenance"
-
-
 def test_mode_to_skill_set_unknown_falls_back():
     """Unknown mode defaults to interactive."""
     assert _mode_to_skill_set("bogus") == "interactive"
@@ -95,8 +91,6 @@ def test_skill_sets_structure():
     assert set(SKILL_SETS.keys()) == {
         "interactive",
         "review",
-        "maintenance",
-        "quiz-packaging",
         "taxonomy",
         "preference-edit",
     }
@@ -123,12 +117,6 @@ def test_review_has_quiz_no_knowledge():
     assert "knowledge" not in SKILL_SETS["review"]
 
 
-def test_maintenance_has_knowledge_and_maintenance():
-    assert "maintenance" in SKILL_SETS["maintenance"]
-    assert "knowledge" in SKILL_SETS["maintenance"]
-    assert "quiz" not in SKILL_SETS["maintenance"]
-
-
 # ── Conditional loading produces different prompts ─────────────────────
 
 
@@ -138,14 +126,9 @@ def test_different_skill_sets_produce_different_prompts():
 
     interactive_prompt = build_system_prompt("mentor", mode="command")
     review_prompt = build_system_prompt("mentor", mode="review-check")
-    maintenance_prompt = build_system_prompt("mentor", mode="maintenance")
+    taxonomy_prompt = build_system_prompt("mentor", mode="taxonomy-mode")
 
-    # They should all be different (different skill files loaded)
-    assert interactive_prompt != review_prompt, "interactive and review prompts should differ"
-    assert interactive_prompt != maintenance_prompt, (
-        "interactive and maintenance prompts should differ"
-    )
-    assert review_prompt != maintenance_prompt, "review and maintenance prompts should differ"
+    assert len({interactive_prompt, review_prompt, taxonomy_prompt}) == 3
 
 
 def test_interactive_prompt_has_quiz_and_knowledge_content():
@@ -176,19 +159,6 @@ def test_review_prompt_has_quiz_no_knowledge_crud():
     )
     assert "### suggest_topic" not in prompt, (
         "Review prompt should NOT contain suggest_topic action definition"
-    )
-
-
-def test_maintenance_prompt_has_maintenance_rules():
-    """Maintenance mode prompt includes maintenance rules."""
-    invalidate_prompt_cache()
-
-    prompt = build_system_prompt("mentor", mode="maintenance")
-    # Maintenance rules should be present
-    assert "maintenance" in prompt.lower()
-    # Quiz actions should NOT be present
-    assert '"action": "quiz"' not in prompt, (
-        "Maintenance prompt should NOT contain quiz action example"
     )
 
 

@@ -1,13 +1,12 @@
 """Bearer token authentication dependency for FastAPI routes."""
 
-from collections.abc import AsyncGenerator
 import re
+from collections.abc import AsyncGenerator
 
 from fastapi import Header, HTTPException, Request
 
 import config
 from services import state
-
 
 _API_USER_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")
 

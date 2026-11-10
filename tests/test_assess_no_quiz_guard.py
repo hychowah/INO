@@ -13,8 +13,6 @@ Verifies that:
 """
 
 import asyncio
-import json
-from datetime import datetime
 from unittest.mock import AsyncMock, patch
 
 import db
@@ -288,7 +286,9 @@ class TestAssessAllowedWithQuiz:
                         "question_difficulty": 48,
                         "assessment": "Good answer",
                         "question_asked": "fallback",
-                        "user_response": "Fabric lets urgent UI updates happen without the old bridge queue",
+                        "user_response": (
+                            "Fabric lets urgent UI updates happen without the old bridge queue"
+                        ),
                         "remark": "Recovered pending review and assessed successfully",
                     },
                     "message": "Nice recovery.",

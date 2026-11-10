@@ -1,7 +1,6 @@
 """Core message handler and DB initialization helpers."""
 
 import logging
-from datetime import datetime
 
 import discord
 
@@ -73,7 +72,9 @@ async def _handle_user_message(
                 parse_response=parse_llm_response,
                 execute_response=pipeline.execute_llm_response,
                 process_output=process_output,
-                on_pending_intercept=lambda display_msg: _record_pending_confirmation(text, display_msg),
+                on_pending_intercept=lambda display_msg: _record_pending_confirmation(
+                    text, display_msg
+                ),
             )
 
             if result.pending_action:

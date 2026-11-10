@@ -156,9 +156,9 @@ class TestMigration12:
 
     def test_fresh_db_has_composite_pk(self, test_db):
         """A freshly-initialized DB has the new session_state schema."""
-        cols = _get_table_columns(db.chat.CHAT_DB, "session_state")
+        cols = _get_table_columns(db.core.CHAT_DB, "session_state")
         assert "user_id" in cols
-        pk = _get_table_pk(db.chat.CHAT_DB, "session_state")
+        pk = _get_table_pk(db.core.CHAT_DB, "session_state")
         assert pk == ["user_id", "key"]
 
     def test_helpers_round_trip_default_user(self, test_db):

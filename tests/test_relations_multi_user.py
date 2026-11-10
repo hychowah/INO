@@ -1,7 +1,13 @@
 """Focused multi-user scoping tests for db.relations."""
 
 import db
-from db.relations import add_relation, add_relations_from_assess, get_all_relations, get_relations, remove_relation, search_related
+from db.relations import (
+    add_relation,
+    add_relations_from_assess,
+    get_all_relations,
+    get_relations,
+    remove_relation,
+)
 
 
 def test_add_relation_rejects_cross_user_pair(test_db):
@@ -56,21 +62,3 @@ def test_add_relations_from_assess_skips_other_users_concepts(test_db):
     rels = get_relations(source, user_id="user_a")
     assert len(rels) == 1
     assert rels[0]["other_concept_id"] == owned
-
-
-def test_search_related_is_user_scoped(test_db):
-    topic_a = db.add_topic("Topic A", user_id="user_a")
-    topic_b = db.add_topic("Topic B", user_id="user_b")
-    a1 = db.add_concept("A1", topic_ids=[topic_a], user_id="user_a")
-    a2 = db.add_concept("A2", topic_ids=[topic_a], user_id="user_a")
-    b1 = db.add_concept("B1", topic_ids=[topic_b], user_id="user_b")
-    b2 = db.add_concept("B2", topic_ids=[topic_b], user_id="user_b")
-
-    add_relation(a1, a2, user_id="user_a")
-    add_relation(b1, b2, user_id="user_b")
-
-    results_a = search_related(a1, depth=2, user_id="user_a")
-    results_b = search_related(a1, depth=2, user_id="user_b")
-
-    assert [result["id"] for result in results_a] == [a2]
-    assert results_b == []

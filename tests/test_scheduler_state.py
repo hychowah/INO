@@ -95,10 +95,10 @@ def test_get_scheduler_states_returns_all_jobs(test_db):
     del test_db
 
     db.upsert_scheduler_state("backup", last_run_at="2026-04-20 09:00:00")
-    db.upsert_scheduler_state("maintenance", last_run_at="2026-04-20 10:00:00")
+    db.upsert_scheduler_state("taxonomy", last_run_at="2026-04-20 10:00:00")
 
     states = db.get_scheduler_states()
 
-    assert set(states) == {"backup", "maintenance"}
+    assert set(states) == {"backup", "taxonomy"}
     assert states["backup"]["last_run_at"] == "2026-04-20 09:00:00"
-    assert states["maintenance"]["last_run_at"] == "2026-04-20 10:00:00"
+    assert states["taxonomy"]["last_run_at"] == "2026-04-20 10:00:00"

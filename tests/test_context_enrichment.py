@@ -292,11 +292,6 @@ class TestPreloadMentionedConcept:
             assert ctx.index(preload_header) < ctx.index(mode_header)
             assert "You are in COMMAND mode." in ctx
 
-    def test_no_preload_in_maintenance(self, two_concepts):
-        """Maintenance mode should not pre-load concepts."""
-        ctx = build_prompt_context("Concept A", mode="maintenance")
-        assert "Pre-loaded Concept" not in ctx
-
     def test_topic_relevance_filter_blocks_unrelated(self, two_concepts):
         """Pre-fetch is skipped when matched concept is in a different topic than active concept."""
         cid1, cid2, _ = two_concepts

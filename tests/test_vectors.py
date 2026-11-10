@@ -56,14 +56,12 @@ def vector_db(tmp_path):
         patch("db.core._init_vector_store"),
         patch("config.VECTOR_STORE_PATH", vector_path),
         patch("config.EMBEDDING_MODEL", "test-model"),
-        patch("config.SIMILARITY_THRESHOLD_DEDUP", 0.92),
         patch("config.SIMILARITY_THRESHOLD_RELATION", 0.5),
     ):
         # Patch module-level refs
         import db.action_log
         import db.chat
         import db.concepts
-        import db.diagnostics
         import db.proposals
         import db.relations
         import db.reviews
@@ -76,7 +74,6 @@ def vector_db(tmp_path):
             db.relations,
             db.reviews,
             db.chat,
-            db.diagnostics,
             db.proposals,
             db.action_log,
         ]

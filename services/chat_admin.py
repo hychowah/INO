@@ -1,11 +1,9 @@
 import json
 from typing import Callable
 
-import config
 import db
 from services import pipeline
 from services.chat_payload import build_chat_payload
-from services.dedup import execute_dedup_merges, format_dedup_suggestions, handle_dedup_check
 from services.tools import set_action_source
 
 _PROPOSAL_ITEM_ID_KEY = "_proposal_item_id"
@@ -58,24 +56,15 @@ def _format_action_detail(action_data: dict) -> str:
     return json.dumps(params, default=str) if params else ""
 
 
-def _log_rejected_proposals(items: list[dict], source: str = "maintenance") -> None:
+def _log_rejected_proposals(items: list[dict], source: str = "taxonomy") -> None:
     for item in items:
-        if isinstance(item, dict) and "action" in item:
-            db.log_action(
-                action=item.get("action", "unknown"),
-                params=item.get("params", {}),
-                result_type="rejected",
-                result="",
-                source=source,
-            )
-        else:
-            db.log_action(
-                action="dedup_merge",
-                params=item,
-                result_type="rejected",
-                result="",
-                source=source,
-            )
+        db.log_action(
+            action=item.get("action", "unknown"),
+            params=item.get("params", {}),
+            result_type="rejected",
+            result="",
+            source=source,
+        )
 
 
 def _proposal_item_id(item: dict, index: int, *, prefix: str) -> str:
@@ -100,12 +89,12 @@ def _persist_proposal(proposal_type: str, items: list[dict]) -> tuple[int, list[
 
 def _proposal_type_from_source(source: str | None) -> str | None:
     normalized = str(source or "").lower().strip()
-    if normalized in {"maintenance", "taxonomy", "dedup"}:
-        return normalized
-    return None
+    return normalized if normalized == "taxonomy" else None
 
 
-def _resolve_proposal_items(action: dict, *, expected_type: str | None = None) -> tuple[dict, list[dict], list[dict]]:
+def _resolve_proposal_items(
+    action: dict, *, expected_type: str | None = None
+) -> tuple[dict, list[dict], list[dict]]:
     proposal_id_raw = action.get("proposal_id")
     if proposal_id_raw is None:
         raise ValueError("Action requires proposal_id")
@@ -127,7 +116,11 @@ def _resolve_proposal_items(action: dict, *, expected_type: str | None = None) -
     if action.get("all"):
         return proposal, _with_proposal_item_ids(payload, prefix=proposal_type), []
 
-    selected_ids = {str(item_id).strip() for item_id in action.get("proposal_item_ids", []) if str(item_id).strip()}
+    selected_ids = {
+        str(item_id).strip()
+        for item_id in action.get("proposal_item_ids", [])
+        if str(item_id).strip()
+    }
     if not selected_ids:
         raise ValueError("Action requires proposal_item_ids or all=true")
 
@@ -160,75 +153,12 @@ def _store_remaining_proposal_items(proposal: dict, remaining_items: list[dict])
     db.delete_proposal(proposal_id)
 
 
-def _dedup_proposal_actions(proposal_id: int, groups: list[dict]) -> list[dict]:
-    items = []
-    for idx, group in enumerate(groups):
-        group_id = _proposal_item_id(group, idx, prefix="dedup")
-        keep = db.get_concept(group["keep"])
-        keep_title = keep["title"] if keep else f"#{group['keep']}"
-        merge_titles = []
-        for mid in group.get("merge", []):
-            concept = db.get_concept(mid)
-            merge_titles.append(concept["title"] if concept else f"#{mid}")
-        detail = f"Merge: {', '.join(merge_titles)}"
-        if group.get("reason"):
-            detail += f"\nReason: {group['reason']}"
-
-        items.append(
-            {
-                "id": group_id,
-                "label": f"Keep {keep_title}",
-                "detail": detail,
-                "buttons": [
-                    _proposal_button(
-                        "Approve",
-                        {
-                            "kind": "apply_dedup_groups",
-                            "proposal_id": proposal_id,
-                            "proposal_item_ids": [group_id],
-                        },
-                        style="primary",
-                    ),
-                    _proposal_button(
-                        "Reject",
-                        {
-                            "kind": "reject_proposals",
-                            "proposal_id": proposal_id,
-                            "proposal_item_ids": [group_id],
-                            "source": "dedup",
-                        },
-                    ),
-                ],
-            }
-        )
-
-    bulk_buttons = [
-        _proposal_button(
-            "Approve all",
-            {"kind": "apply_dedup_groups", "proposal_id": proposal_id, "all": True},
-            style="primary",
-            ui_effect="remove_block",
-        ),
-        _proposal_button(
-            "Reject all",
-            {"kind": "reject_proposals", "proposal_id": proposal_id, "all": True, "source": "dedup"},
-            ui_effect="remove_block",
-        ),
-    ]
-    return _proposal_review_block(
-        "Dedup proposals",
-        items,
-        bulk_buttons=bulk_buttons,
-        description="Approve or reject duplicate merges one group at a time.",
-    )
-
-
 def _action_proposal_actions(
     title: str,
     proposal_id: int,
     actions: list[dict],
     *,
-    source: str = "maintenance",
+    source: str = "taxonomy",
 ) -> list[dict]:
     items = []
     for idx, action_data in enumerate(actions):
@@ -242,7 +172,7 @@ def _action_proposal_actions(
                     _proposal_button(
                         "Approve",
                         {
-                            "kind": "apply_maintenance_actions",
+                            "kind": "apply_proposal_actions",
                             "proposal_id": proposal_id,
                             "proposal_item_ids": [item_id],
                             "source": source,
@@ -266,7 +196,7 @@ def _action_proposal_actions(
         _proposal_button(
             "Approve all",
             {
-                "kind": "apply_maintenance_actions",
+                "kind": "apply_proposal_actions",
                 "proposal_id": proposal_id,
                 "all": True,
                 "source": source,
@@ -288,27 +218,6 @@ def _action_proposal_actions(
     return _proposal_review_block(title, items, bulk_buttons=bulk_buttons)
 
 
-def _maintenance_review_actions(
-    dedup_groups: tuple[int, list[dict]] | None,
-    proposed_actions: tuple[int, list[dict]] | None,
-) -> list[dict]:
-    actions = []
-    if dedup_groups:
-        dedup_proposal_id, dedup_payload = dedup_groups
-        actions.extend(_dedup_proposal_actions(dedup_proposal_id, dedup_payload))
-    if proposed_actions:
-        maintenance_proposal_id, maintenance_payload = proposed_actions
-        actions.extend(
-            _action_proposal_actions(
-                "Maintenance proposals",
-                maintenance_proposal_id,
-                maintenance_payload,
-                source="maintenance",
-            )
-        )
-    return actions
-
-
 def _taxonomy_review_actions(proposed_actions: tuple[int, list[dict]]) -> list[dict]:
     proposal_id, proposal_payload = proposed_actions
     return _action_proposal_actions(
@@ -325,9 +234,7 @@ def _format_applied_changes(label: str, summaries: list[str]) -> str:
     return f"No {label} changes were applied."
 
 
-async def execute_approved_actions(
-    actions: list[dict], *, source: str = "maintenance"
-) -> list[str]:
+async def execute_approved_actions(actions: list[dict], *, source: str = "taxonomy") -> list[str]:
     """Execute approved proposal actions while preserving their policy source."""
     set_action_source(source)
 
@@ -350,96 +257,9 @@ async def execute_approved_actions(
     return summaries
 
 
-async def execute_confirmed_review(action: str, params: dict) -> str:
-    normalized_action = str(action).lower().strip()
-
-    if normalized_action == "maintenance_review":
-        parts = []
-        dedup_groups = params.get("dedup_groups", [])
-        proposed_actions = params.get("proposed_actions", [])
-
-        if dedup_groups:
-            dedup_summaries = await execute_dedup_merges(dedup_groups)
-            if dedup_summaries:
-                parts.append(_format_applied_changes("dedup", dedup_summaries))
-
-        if proposed_actions:
-            maintenance_summaries = await execute_approved_actions(
-                proposed_actions,
-                source="maintenance",
-            )
-            if maintenance_summaries:
-                parts.append(_format_applied_changes("maintenance", maintenance_summaries))
-
-        return "\n\n".join(parts) if parts else "No maintenance changes were applied."
-
-    if normalized_action == "taxonomy_review":
-        taxonomy_summaries = await execute_approved_actions(
-            params.get("proposed_actions", []),
-            source="taxonomy",
-        )
-        return _format_applied_changes("taxonomy", taxonomy_summaries)
-
-    raise ValueError(f"Action '{action}' is not supported by confirmed review execution")
-
-
-async def handle_maintenance_command(raw_text: str, *, record_exchange: Callable[[str, str], None]) -> dict:
-    if not config.MAINTENANCE_MODE_ENABLED:
-        message = "Maintenance mode is currently disabled. Use /reorganize for taxonomy work."
-        record_exchange(raw_text, message)
-        return build_chat_payload(message)
-
-    parts = []
-    maintenance_proposal = None
-    dedup_proposal = None
-
-    existing_maintenance = db.get_pending_proposal("maintenance")
-    if existing_maintenance:
-        parts.append("Maintenance — pending proposal already exists in the database.")
-        maintenance_proposal = (
-            int(existing_maintenance["id"]),
-            _with_proposal_item_ids(existing_maintenance["payload"], prefix="maintenance"),
-        )
-    else:
-        proposed_actions = []
-        maint_context = pipeline.handle_maintenance()
-        if maint_context:
-            result, proposed_actions = await pipeline.call_maintenance_loop(maint_context)
-            msg = result.removeprefix("REPLY: ").removeprefix("REPLY:").strip()
-            if msg:
-                parts.append(f"Maintenance\n{msg}")
-        else:
-            parts.append("Maintenance — no issues found.")
-
-        if proposed_actions:
-            maintenance_proposal = _persist_proposal("maintenance", proposed_actions)
-
-    existing_dedup = db.get_pending_proposal("dedup")
-    if existing_dedup:
-        parts.append("Dedup — pending proposal already exists in the database.")
-        dedup_proposal = (
-            int(existing_dedup["id"]),
-            _with_proposal_item_ids(existing_dedup["payload"], prefix="dedup"),
-        )
-    else:
-        dedup_groups = await handle_dedup_check()
-        if dedup_groups:
-            parts.append(format_dedup_suggestions(dedup_groups))
-            dedup_proposal = _persist_proposal("dedup", dedup_groups)
-        else:
-            parts.append("Dedup — no duplicates found.")
-
-    message = "\n\n".join(parts).strip()
-    record_exchange(raw_text, message)
-    if dedup_proposal or maintenance_proposal:
-        return build_chat_payload(
-            message,
-            actions=_maintenance_review_actions(dedup_proposal, maintenance_proposal),
-        )
-    return build_chat_payload(message)
-
-
-async def handle_reorganize_command(raw_text: str, *, record_exchange: Callable[[str, str], None]) -> dict:
+async def handle_reorganize_command(
+    raw_text: str, *, record_exchange: Callable[[str, str], None]
+) -> dict:
     existing_taxonomy = db.get_pending_proposal("taxonomy")
     if existing_taxonomy:
         message = "Taxonomy — pending proposal already exists in the database."
@@ -474,54 +294,25 @@ async def handle_reorganize_command(raw_text: str, *, record_exchange: Callable[
 async def handle_proposal_action(action: dict) -> dict | None:
     kind = str(action.get("kind", "")).lower().strip()
 
-    if kind == "apply_dedup_groups":
-        proposal_id = action.get("proposal_id")
-        if proposal_id is not None:
-            proposal, groups, remaining_groups = _resolve_proposal_items(action, expected_type="dedup")
-            summaries = await execute_dedup_merges(groups)
-            _store_remaining_proposal_items(proposal, remaining_groups)
-        else:
-            groups = action.get("groups", [])
-            if not groups:
-                raise ValueError("apply_dedup_groups requires groups")
-            summaries = await execute_dedup_merges(groups)
-        summary = _format_applied_changes("dedup", summaries)
-        return build_chat_payload(summary)
-
-    if kind == "apply_maintenance_actions":
-        action_source = str(action.get("source", "maintenance")).lower().strip() or "maintenance"
-        proposal_id = action.get("proposal_id")
-        if proposal_id is not None:
-            proposal, actions, remaining_actions = _resolve_proposal_items(
-                action,
-                expected_type=_proposal_type_from_source(action_source),
-            )
-            summaries = await execute_approved_actions(actions, source=action_source)
-            _store_remaining_proposal_items(proposal, remaining_actions)
-        else:
-            actions = action.get("actions", [])
-            if not actions:
-                raise ValueError("apply_maintenance_actions requires actions")
-            summaries = await execute_approved_actions(actions, source=action_source)
+    if kind == "apply_proposal_actions":
+        action_source = str(action.get("source", "taxonomy")).lower().strip() or "taxonomy"
+        proposal, actions, remaining_actions = _resolve_proposal_items(
+            action,
+            expected_type=_proposal_type_from_source(action_source),
+        )
+        summaries = await execute_approved_actions(actions, source=action_source)
+        _store_remaining_proposal_items(proposal, remaining_actions)
         summary = _format_applied_changes(action_source.lower(), summaries)
         return build_chat_payload(summary)
 
     if kind == "reject_proposals":
-        reject_source = str(action.get("source", "maintenance"))
-        proposal_id = action.get("proposal_id")
-        if proposal_id is not None:
-            proposal, items, remaining_items = _resolve_proposal_items(
-                action,
-                expected_type=_proposal_type_from_source(reject_source),
-            )
-            _log_rejected_proposals(items, source=reject_source)
-            _store_remaining_proposal_items(proposal, remaining_items)
-            return build_chat_payload(f"Rejected {len(items)} proposal(s).")
-
-        items = action.get("items", [])
-        if not items:
-            raise ValueError("reject_proposals requires items")
+        reject_source = str(action.get("source", "taxonomy"))
+        proposal, items, remaining_items = _resolve_proposal_items(
+            action,
+            expected_type=_proposal_type_from_source(reject_source),
+        )
         _log_rejected_proposals(items, source=reject_source)
+        _store_remaining_proposal_items(proposal, remaining_items)
         return build_chat_payload(f"Rejected {len(items)} proposal(s).")
 
     return None

@@ -1,11 +1,9 @@
-"""Due/stats/health/persona endpoints."""
+"""Due, stats, action summary and health endpoints."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 
 import db
 from api.auth import verify_token
-from api.schemas import PersonaRequest
-from services import context as ctx, llm_runtime
 
 router = APIRouter()
 
@@ -32,26 +30,3 @@ async def get_action_summary(days: int = 7):
 async def health():
     """Health check (no auth required)."""
     return {"status": "ok"}
-
-
-@router.get("/api/persona", dependencies=[Depends(verify_token)])
-async def get_persona_endpoint():
-    """Get current persona and available presets."""
-    return {
-        "current": db.get_persona(),
-        "available": db.get_available_personas(),
-    }
-
-
-@router.post("/api/persona", dependencies=[Depends(verify_token)])
-async def set_persona_endpoint(req: PersonaRequest):
-    """Switch persona preset."""
-    try:
-        db.set_persona(req.name.strip().lower())
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-    ctx.invalidate_prompt_cache()
-    llm_runtime.reset_conversation_session()
-
-    return {"current": db.get_persona(), "message": f"Switched to {req.name} persona."}

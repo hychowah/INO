@@ -64,7 +64,7 @@ async def test_run_job_binds_local_scheduler_user_scope(test_db, monkeypatch):
 async def test_run_due_jobs_skips_user_targeted_jobs_without_scheduler_user(test_db):
     del test_db
 
-    maintenance = scheduler._ScheduledJob("maintenance", lambda: 60, AsyncMock())
+    taxonomy = scheduler._ScheduledJob("taxonomy", lambda: 60, AsyncMock())
     backup = scheduler._ScheduledJob("backup", lambda: 60, AsyncMock())
 
     with (
@@ -72,12 +72,12 @@ async def test_run_due_jobs_skips_user_targeted_jobs_without_scheduler_user(test
         patch("services.scheduler.backup_service.get_latest_backup_datetime", return_value=None),
     ):
         await scheduler._run_due_jobs(
-            (maintenance, backup),
+            (taxonomy, backup),
             db._parse_datetime("2026-04-22 10:00:00"),
             owner_label="api",
         )
 
-    maintenance.runner.assert_not_called()
+    taxonomy.runner.assert_not_called()
     backup.runner.assert_awaited_once()
 
 
@@ -85,8 +85,8 @@ async def test_run_due_jobs_skips_user_targeted_jobs_without_scheduler_user(test
 async def test_non_backup_job_due_uses_persisted_last_run(test_db):
     del test_db
 
-    job = scheduler._ScheduledJob("maintenance", lambda: 3600, AsyncMock())
-    db.upsert_scheduler_state("maintenance", last_run_at="2026-04-22 10:00:00")
+    job = scheduler._ScheduledJob("taxonomy", lambda: 3600, AsyncMock())
+    db.upsert_scheduler_state("taxonomy", last_run_at="2026-04-22 10:00:00")
 
     assert scheduler._job_due(job, db._parse_datetime("2026-04-22 10:30:00")) is False
     assert scheduler._job_due(job, db._parse_datetime("2026-04-22 11:00:00")) is True

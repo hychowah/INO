@@ -396,7 +396,8 @@ def _run_migrations():
         if _core._has_table("pending_proposals"):
             if not _core._has_column("pending_proposals", "user_id"):
                 conn.execute(
-                    "ALTER TABLE pending_proposals ADD COLUMN user_id TEXT NOT NULL DEFAULT 'default'"
+                    "ALTER TABLE pending_proposals "
+                    "ADD COLUMN user_id TEXT NOT NULL DEFAULT 'default'"
                 )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_pending_proposals_user_type "

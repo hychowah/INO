@@ -387,7 +387,6 @@ class TestFetchGuardMultiQuiz:
 
     def test_fetch_during_multi_quiz_preserves_active(self, test_db):
         """The real fetch loop does not overwrite active_concept_id during multi-quiz."""
-        import json
 
         c1 = db.add_concept("Concept A", "A")
         c2 = db.add_concept("Concept B", "B")

@@ -209,9 +209,7 @@ def release_session_lease(key: str, owner_token: str, *, user_id: Optional[str] 
             conn.rollback()
             return False
 
-        cursor = conn.execute(
-            "DELETE FROM session_state WHERE user_id = ? AND key = ?", (uid, key)
-        )
+        cursor = conn.execute("DELETE FROM session_state WHERE user_id = ? AND key = ?", (uid, key))
         conn.commit()
         return cursor.rowcount > 0
     except sqlite3.OperationalError:
