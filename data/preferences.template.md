@@ -1,4 +1,4 @@
-# Learning Agent — User Preferences
+# INO — User Preferences
 
 ## Review Defaults
 

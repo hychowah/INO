@@ -1,4 +1,4 @@
-"""Discord bot package for the Learning Agent.
+"""Discord bot package for INO.
 
 Importing this package creates the ``bot`` instance and registers all
 commands and event handlers as a side-effect.

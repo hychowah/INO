@@ -1,4 +1,4 @@
-"""Pydantic request/response models for the Learning Agent API."""
+"""Pydantic request/response models for the INO API."""
 
 from typing import Any
 

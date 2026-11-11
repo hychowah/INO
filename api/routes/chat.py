@@ -34,7 +34,7 @@ async def chat_bootstrap():
     response_model_exclude_unset=True,
 )
 async def chat(req: ChatRequest):
-    """Send a message to the learning agent using the shared chat controller."""
+    """Send a message to the tutor using the shared chat controller."""
     if not req.message.strip():
         raise HTTPException(status_code=400, detail="Message cannot be empty")
 

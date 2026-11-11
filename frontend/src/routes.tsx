@@ -1,14 +1,16 @@
-import { Suspense } from 'react';
+import { lazy, Suspense } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
-import { ChatPage } from './pages/ChatPage';
 import { ConceptDetailPage } from './pages/ConceptDetailPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ActivityPage } from './pages/ActivityPage';
 import { KnowledgePage } from './pages/KnowledgePage';
 import { ProgressPage } from './pages/ProgressPage';
 import { TopicDetailPage } from './pages/TopicDetailPage';
+
+// The chat page carries the Markdown renderer; load it only when the chat is opened.
+const ChatPage = lazy(async () => ({ default: (await import('./pages/ChatPage')).ChatPage }));
 
 const queryClient = new QueryClient();
 

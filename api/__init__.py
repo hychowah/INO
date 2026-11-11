@@ -1,4 +1,4 @@
-"""FastAPI backend package for the Learning Agent."""
+"""FastAPI backend package for INO."""
 
 from api.app import app  # noqa: F401 — re-export for ``uvicorn api:app``
 
